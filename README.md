@@ -1,49 +1,46 @@
-# Investment Guru — Public Website + LMS
+# Investment Guru LMS
 
-The existing public-facing website remains a framework-free HTML/CSS/JavaScript experience. The LMS is being developed as a separate Django application for deployment on a dedicated subdomain.
+A free-first learning management system foundation using **Supabase + Cloudflare R2 + Cloudflare Workers**. The separate public marketing website remains in [investment_guru_2.O](https://github.com/raunakmishraa/investment_guru_2.O).
 
-## Public website
-- HTML5, CSS3, JavaScript + jQuery
-- GSAP + ScrollTrigger, Lenis and AOS (CDN)
-- Pages: home, about, trainings, enrollment, consultation and contact
-- Preserve the existing Investment Guru branding and visual design.
+## Architecture
 
-Run the public website locally:
-```bash
-python -m http.server 8000
-```
-Open `http://localhost:8000/`.
+- **Supabase Auth** — signup, login, email verification, password reset and JWTs.
+- **Supabase PostgreSQL** — profiles, courses, lessons, enrollments, subscriptions and progress.
+- **Postgres Row Level Security (RLS)** — enforces course and lesson access at the data layer.
+- **Supabase Edge Functions** — privileged server-side operations (example: admin enrollment).
+- **Cloudflare R2** — private video object storage; the bucket is not public.
+- **Cloudflare Worker** — authenticates the Supabase user, checks lesson visibility through RLS, and streams private R2 objects including HTTP Range requests.
+- **Static frontend integration** — browser client examples for Supabase Auth and protected video playback.
 
-## LMS backend
-The Django REST API lives in `backend/`. See [backend setup and API documentation](backend/README.md).
+Django and its deployment scaffold have been removed. No credentials or production secrets are included.
 
-Initial local setup:
-```bash
-cd backend
-cp .env.example .env
-# Replace DJANGO_SECRET_KEY with a locally generated secret.
-docker compose up --build
-```
-The API listens on `http://localhost:8001`. Health check: `/health/`; Django admin: `/admin/`.
+## Repository layout
 
-## Deployment direction
-- Existing public site: keep its current host and design.
-- Learner portal/API: deploy separately to the agreed LMS subdomain (proposed example: `learn.investmentguru.com.np`).
-- Public website links to the LMS; course and enrollment data is served by the versioned Django API.
-- PostgreSQL is the production database.
-- Payment evidence and course resources must use private object storage.
-- Course videos use managed private video hosting with signed playback.
-- Email verification and transactional email are required before public launch.
+- `supabase/migrations/` — database schema, helper functions, triggers and RLS policies.
+- `supabase/functions/admin-enroll-user/` — example admin-only Edge Function.
+- `cloudflare/video-worker/` — authenticated R2 video streaming Worker.
+- `frontend-integration/` — browser-side Supabase and video-player examples.
+- `docs/lms/` — product, flow, schema, technical and UI/UX documentation.
 
-The example domain is provisional. Configure DNS, TLS, allowed hosts, CORS and CSRF origins only after the production hostname is confirmed.
+## Quick start
 
-## Project documentation
-The detailed project blueprint is in [docs/lms/](docs/lms/):
-- Technical Requirements
-- Project Requirements
-- UI/UX Blueprints
-- Backend Schema
-- App Flow
+1. Create a Supabase project and install the Supabase CLI.
+2. Copy `.env.example` to your local environment file and fill in your project URL and publishable/anon key.
+3. Run `supabase link --project-ref YOUR_PROJECT_REF`, then `supabase db push`.
+4. Deploy the Edge Function with `supabase functions deploy admin-enroll-user`.
+5. Create a **private** R2 bucket, install Wrangler, and configure `cloudflare/video-worker/wrangler.toml`.
+6. Set Worker secrets `SUPABASE_URL` and `SUPABASE_ANON_KEY`; bind the private bucket as `VIDEOS`.
+7. Deploy the Worker from `cloudflare/video-worker` with `npx wrangler deploy`.
+8. Configure the frontend with the Supabase project URL, publishable/anon key, and Worker URL. Never put a service-role key or R2 credentials in browser code.
 
-## Current implementation status
-Foundation phase started: Django project configuration, PostgreSQL development Compose setup, custom email-based user model, starter authentication/profile endpoints, health endpoint and app boundaries are committed. Email verification, course management, enrollment, manual payment verification, physical logistics, managed-video integration and learner/admin interfaces remain planned implementation phases.
+Detailed steps and security notes: [Technical Requirements](docs/lms/Technical%20Requirements.md).
+
+## Local checks
+
+- SQL migration: review and apply to a non-production Supabase project first.
+- Worker: `cd cloudflare/video-worker && npm install && npx tsc --noEmit` (requires the Wrangler/Workers types listed in package.json).
+- Frontend integration: serve the repository over HTTP(S); ES modules do not work reliably from `file://`.
+
+## Important limitations
+
+This is an implementation foundation, not a deployed production service. You must create/configure your own Supabase and Cloudflare accounts, set secrets, upload videos, configure allowed frontend origins, and connect the existing LMS screens. R2 is object storage, not a transcoding service: the initial Worker streams MP4 files with byte-range support. For adaptive HLS/DASH and DRM, add a dedicated encoding/streaming provider later. Screen recording cannot be fully prevented.

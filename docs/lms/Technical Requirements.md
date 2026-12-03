@@ -1,208 +1,82 @@
-# Technical Requirements — Investment Guru LMS
+# Technical Requirements — Supabase and Cloudflare
 
-## 1. Purpose and technical direction
+## Technology decisions
 
-Build a secure, maintainable Learning Management System (LMS) for Investment Guru and integrate it with the existing public website in `raunakmishraa/investment_guru_2.O`.
-
-The current repository is a framework-free HTML/CSS/JavaScript/jQuery website. Its README states that forms are static-hosting friendly and open the visitor's email client. The LMS therefore introduces a real backend, persistent database, authentication, private file storage, payment-review workflow, email delivery and protected learning content.
-
-### Recommended architecture
-
-Use a modular monolith for the first release. It is simpler to deploy and operate than microservices while preserving clear boundaries between accounts, courses, enrollments, payments, notifications and learning content.
-
-| Layer | Recommended technology | Responsibility |
+| Layer | Selected technology | Purpose |
 |---|---|---|
-| Existing public site | HTML5, CSS3, JavaScript, jQuery | Marketing pages and course discovery |
-| LMS application | Django + Django REST Framework | Business logic, authentication, admin APIs |
-| Database | PostgreSQL | Users, courses, enrollments, payment records, lessons and audit logs |
-| Background jobs | Celery + Redis (or equivalent managed queue) | Email retries, reminders, file-processing jobs |
-| File storage | Private S3-compatible object storage | Payment evidence, thumbnails and protected resources |
-| Video delivery | Managed video platform with signed/private playback | Course video hosting and playback authorization |
-| Web server | Nginx or managed reverse proxy | TLS termination, static assets and request routing |
-| Email | SMTP or transactional email provider | Verification, payment updates and course onboarding |
-| Deployment | Linux container/managed application platform | Production runtime and repeatable deployments |
+| Frontend | Existing static HTML/CSS/JS site, integrated as LMS screens | Responsive student/admin experience |
+| Identity | Supabase Auth | Signup, login, email verification, recovery, JWT |
+| Database | Supabase PostgreSQL | LMS relational data |
+| Authorisation | PostgreSQL RLS | Enforce student/admin/course permissions |
+| Server-side operations | Supabase Edge Functions | Privileged actions; never expose service-role key |
+| Video object storage | Cloudflare R2 private bucket | Store source/encoded MP4 objects |
+| Video gateway | Cloudflare Workers | Validate Supabase session, query lesson under RLS, stream R2 bytes |
+| Browser video | HTML5 video / future HLS-capable player | Playback UI |
 
-Django Admin may be used for trusted internal operations, but the project should also provide a purpose-built admin dashboard for routine payment review and course management.
+Django, Django REST Framework, Docker and the Django hosting workflow are no longer part of the selected architecture.
 
-## 2. Application structure
+## Supabase setup
 
-Recommended repository additions:
+1. Create a Supabase project.
+2. Configure Auth site URL and exact production/local redirect URLs.
+3. Enable email confirmation and password recovery.
+4. Apply migrations with `supabase db push`.
+5. Keep RLS enabled on every exposed table.
+6. Create the first administrator by securely updating that user's `profiles.role` to `admin` from the Supabase SQL editor/dashboard. Do not allow users to set their own role or accept role from signup metadata.
+7. Deploy Edge Functions and set their secrets in Supabase; service-role credentials must remain server-side.
 
-```text
-investment_guru_2.O/
-├── index.html
-├── trainings.html
-├── enrollment.html
-├── about.html
-├── contact.html
-├── css/
-├── js/
-├── images/
-├── backend/
-│   ├── config/
-│   ├── apps/
-│   │   ├── accounts/
-│   │   ├── courses/
-│   │   ├── enrollments/
-│   │   ├── payments/
-│   │   ├── learning/
-│   │   ├── notifications/
-│   │   └── audit/
-│   ├── media/                 # local development only; never public in production
-│   ├── manage.py
-│   └── requirements/
-├── docs/
-│   └── lms/
-└── README.md
-```
+The migration creates profiles, courses, modules, lessons, enrollments, subscriptions and lesson progress. Free courses, previews, active enrollments and active subscriptions are checked by RLS.
 
-The frontend can remain static and call a versioned API (for example, `/api/v1/`). Alternatively, the LMS application can serve its own templates. Choose one integration style and use it consistently. Do not duplicate course, price or payment rules in browser JavaScript.
+## Cloudflare R2 setup
 
-## 3. Functional technical requirements
+1. Create an R2 bucket named `investment-guru-private-videos` (or update Wrangler configuration).
+2. Keep public bucket access disabled. Do not enable an R2.dev public URL.
+3. Upload videos with object keys stored in `lessons.video_object_key`, for example `courses/technical-analysis/lesson-01.mp4`.
+4. Bind the bucket to the Worker as `VIDEOS`.
+5. Set Worker secrets:
+   - `SUPABASE_URL`
+   - `SUPABASE_ANON_KEY`
+6. Set `ALLOWED_ORIGIN` to the exact LMS origin in `wrangler.toml`.
+7. Deploy with `npx wrangler deploy`.
 
-### 3.1 Identity and access
-- Account registration with name, email, phone and password.
-- Email verification before enrollment or access to protected learning resources.
-- Secure login, logout, password reset and change-password flows.
-- Role-based authorization: learner, course manager, payment reviewer and super administrator.
-- Users may only read and update their own profile and enrollments.
-- Staff actions must be permission-checked on the server, not merely hidden in the UI.
-- Session cookies should be Secure, HttpOnly and SameSite where cookie authentication is used. Apply CSRF protection.
-- Rate-limit login, registration, password reset and payment-evidence submission endpoints.
+The Worker calls Supabase Auth `/auth/v1/user` to validate the bearer token, then queries the lesson through PostgREST using the same user's JWT. RLS therefore decides whether the user can see the lesson. The Worker retrieves the private R2 object only after the query returns an authorised row. It supports HTTP byte ranges for seeking and does not return the R2 origin URL.
 
-### 3.2 Courses and enrollment
-- Course records support title, slug, description, syllabus, duration, category, status, cover image and pricing.
-- Every purchasable course supports a delivery mode: `PHYSICAL` or `ONLINE`.
-- A course may offer both modes as separate offerings/prices.
-- Enrollment stores a snapshot of selected course, delivery mode and price at the time of purchase.
-- Physical course operational details are private and visible only to approved enrolled learners.
-- Online course modules, lessons, attachments and video playback are protected by enrollment authorization.
+## Video delivery caveats
 
-### 3.3 Manual payment verification
-- Display configurable account/payment instructions, account holder, bank/wallet name, account number and reference instructions.
-- Never hard-code live account details into HTML or JavaScript. Manage them in an admin settings interface and expose only active public instructions.
-- Learner submits amount, transaction/reference number, payment date and proof file.
-- Submission creates a payment record with `PENDING_REVIEW` status.
-- Authorized staff can approve, reject or request additional evidence, with a required internal reason and optional learner-facing message.
-- Approval activates the associated enrollment exactly once.
-- Rejection does not grant access. Learner may upload corrected evidence or resubmit according to configurable policy.
-- Store reviewer, timestamps, decision and audit history.
-- Target review turnaround: within 24 hours. This is an operational service target, not an automatic approval or a guaranteed system event.
+- R2 is object storage, not a transcoding or DRM product.
+- This implementation streams MP4 objects. Prepare web-optimised MP4s (H.264 video + AAC audio, fast-start metadata) before upload.
+- For larger libraries, add an HLS encoding pipeline and a player that can attach an access token to every segment request, or issue short-lived, scoped playback cookies from a same-site Worker.
+- A browser's native `<video>` element cannot attach an Authorization header. The included Blob playback example is only for small demo files; it downloads the full file before playback and is not suitable for large lessons.
+- Users can still screen-record or capture delivered media. Authentication protects access and link sharing, not the content after it reaches an authorised device.
+- Rate-limit the Worker, monitor R2 operations, and consider per-user visible watermarking.
 
-### 3.4 Notifications
-- Send registration verification, payment-submitted receipt, payment-approved, payment-rejected/needs-information, physical-class onboarding and online-course access emails.
-- Show the same important events in an in-app notification centre.
-- Queue email sending and retry transient failures.
-- Avoid sending duplicate approval or onboarding messages when a reviewer double-clicks or a job retries.
-- Log delivery status without exposing secrets or payment evidence in logs.
+## Environment variables and secrets
 
-### 3.5 Learning delivery
-- Online learners see enrolled courses, modules, lesson progress and completion status.
-- Support video, text, PDF/downloadable resource and external resource lesson types.
-- Video URLs must not be exposed as permanent public links when the provider supports signed playback or domain restrictions.
-- Authorize every lesson and video-playback request on the backend.
-- Track lesson completion and last position where supported.
-- Physical learners see class start date, venue, contact person, contact details, schedule, preparation instructions and updates after approval.
+Browser:
+- `SUPABASE_URL`
+- `SUPABASE_ANON_KEY` (or publishable key)
+- `VIDEO_WORKER_URL`
 
-## 4. API requirements
+Server-side only:
+- Supabase Edge Function `SUPABASE_SERVICE_ROLE_KEY`
+- Worker `SUPABASE_URL` and `SUPABASE_ANON_KEY`
+- Cloudflare R2 credentials only for trusted upload/admin tooling
 
-Use versioned REST endpoints and JSON responses. Suggested resources:
+Never commit real secrets, service-role keys, R2 access keys, or production .env files. Use Cloudflare/Supabase secret stores.
 
-| Method and path | Purpose | Access |
-|---|---|---|
-| POST `/api/v1/auth/register/` | Create learner account | Public |
-| POST `/api/v1/auth/login/` | Authenticate | Public |
-| POST `/api/v1/auth/logout/` | End session | Authenticated |
-| POST `/api/v1/auth/password-reset/` | Request reset | Public |
-| GET/PATCH `/api/v1/me/` | Read/update own profile | Learner |
-| GET `/api/v1/courses/` | Browse published courses | Public |
-| GET `/api/v1/courses/{slug}/` | Course details and offerings | Public |
-| POST `/api/v1/enrollments/` | Start enrollment | Learner |
-| GET `/api/v1/me/enrollments/` | Own enrollments and status | Learner |
-| POST `/api/v1/enrollments/{id}/payment-evidence/` | Submit proof | Enrollment owner |
-| GET `/api/v1/me/notifications/` | Notifications | Learner |
-| GET `/api/v1/me/learning/` | Authorized online courses | Approved online learner |
-| GET `/api/v1/lessons/{id}/` | Lesson details | Authorized learner |
-| POST `/api/v1/lessons/{id}/progress/` | Update progress | Authorized learner |
-| GET `/api/v1/admin/payment-reviews/` | Review queue | Payment reviewer |
-| POST `/api/v1/admin/payments/{id}/decision/` | Approve/reject/request info | Payment reviewer |
-| CRUD `/api/v1/admin/courses/` | Manage courses | Course manager |
-| CRUD `/api/v1/admin/offerings/` | Manage mode, price and capacity | Course manager |
-| PATCH `/api/v1/admin/physical-sessions/{id}/` | Set class logistics | Course manager |
+## Free-tier and cost notes
 
-Use pagination, filtering, consistent validation errors, request IDs and appropriate HTTP status codes. Validate ownership and permissions for every object identifier to prevent IDOR vulnerabilities.
+Supabase and Cloudflare have free allowances and usage limits that can change. R2's published free tier has included 10 GB-month storage, 1 million Class A operations and 10 million Class B operations; check current pricing before launch. Egress is free for R2, but storage and operations beyond included allowances are billable. Encoding, email delivery, domains, payment gateway fees and higher usage may also cost money.
 
-## 5. File upload and video requirements
+## Deployment checklist
 
-- Allow only configured image/PDF formats for payment evidence; set a conservative maximum size (initial suggestion: 5–10 MB).
-- Validate actual file signatures/MIME type, not only filename extensions.
-- Generate random storage keys; do not use user-supplied filenames as storage paths.
-- Store evidence in a private bucket and serve it through short-lived authorized links.
-- Malware-scan uploads where infrastructure permits.
-- Record file size, MIME type, checksum, uploader and creation time.
-- Do not store video binaries in the application database.
-- Prefer a managed video provider supporting private assets, signed playback tokens, adaptive bitrate and captions.
-- Provide captions/transcripts where possible and avoid autoplay with sound.
-
-## 6. Security, privacy and compliance
-
-- Enforce HTTPS in all environments beyond local development.
-- Use Django password hashing; never store plaintext passwords or payment credentials.
-- Keep secrets in environment variables or a secret manager, never in Git.
-- Configure allowed hosts, CORS allowlist, CSRF trusted origins and secure cookies.
-- Apply least-privilege database and storage credentials.
-- Protect against CSRF, XSS, SQL injection, brute force, insecure direct object references and unsafe file uploads.
-- Record immutable or append-only audit events for payment decisions, role changes and course access changes.
-- Define retention and deletion policies for payment statements and account data.
-- Publish Terms, Privacy Policy, refund/cancellation policy and payment verification expectations.
-- Have local counsel/accounting review applicable Nepal privacy, electronic transaction, tax and consumer requirements before launch. This document is a technical plan, not legal advice.
-
-## 7. Quality attributes and non-functional requirements
-
-| Area | Initial target |
-|---|---|
-| Availability | 99.5% monthly target for the first production phase, subject to hosting |
-| Performance | Typical API reads under 500 ms at the 95th percentile under expected load |
-| Accessibility | WCAG 2.2 AA as the design target |
-| Responsive design | Mobile-first; support 360 px and wider screens |
-| Browser support | Current Chrome, Edge, Firefox and Safari |
-| Reliability | Database backups, tested restore procedure and queued email retries |
-| Observability | Structured logs, error monitoring, health checks and uptime alerts |
-| Maintainability | Automated tests, migrations, API documentation and environment-specific settings |
-| Localization | Store timestamps in UTC; display in Asia/Kathmandu; prepare for future Nepali/English content |
-
-## 8. Testing requirements
-
-- Unit tests for payment transitions, permissions, pricing snapshots and enrollment activation.
-- API integration tests for registration, evidence upload, review and content authorization.
-- Negative tests proving pending/rejected learners cannot access course content or private class details.
-- Tests for duplicate review requests and notification retries.
-- Upload validation, file access and malware-handling tests.
-- Responsive and accessibility checks for public, learner and admin interfaces.
-- Load tests for login, course browsing and lesson playback authorization.
-- Backup restoration and deployment rollback exercises.
-
-## 9. Deployment environments
-
-Maintain separate local, staging and production environments. Each must have separate database credentials, storage buckets, email credentials and allowed origins. Use migrations during deployment, collect static assets, run automated checks, and verify health endpoints before routing production traffic.
-
-## 10. Acceptance criteria
-
-The technical implementation is ready for launch when a learner can register and verify email, choose a course mode, submit payment evidence, see the pending state, receive a decision email, and—only after approval—access the correct physical or online benefits. Staff decisions must be auditable, and no private file or lesson may be accessible by changing an ID or URL.
-
-
-## 11. Confirmed implementation decisions
-
-The owner has confirmed the following choices for the initial implementation:
-- Backend: Django with Django REST Framework.
-- Database: PostgreSQL.
-- Video: managed private video hosting with signed playback; select the provider before implementing provider-specific APIs.
-- Deployment: separate LMS subdomain, provisionally `learn.investmentguru.com.np`; final hostname and DNS ownership must be confirmed.
-- Public website: retain the existing HTML/CSS/JavaScript design and deploy it independently. Add only clear links/CTAs to the LMS; do not redesign the marketing pages as part of the foundation.
-- Integration: versioned API between the public site and the LMS. The LMS owns course, pricing, enrollment and payment business rules.
-
-## 12. Foundation implementation status
-
-The initial Django scaffold is committed under `backend/` and includes environment-driven settings, PostgreSQL Docker Compose for local development, a custom email-based user model, learner/staff role field, starter registration/login/token refresh/logout/profile endpoints, a database-aware health endpoint and app boundaries for courses, enrollments, payments, learning, notifications and audit. The public website has not been visually redesigned.
-
-This is a foundation scaffold, not a production-ready LMS. Email verification delivery, password reset, course and offering models, payment evidence storage/review, physical class data, managed video provider integration, production secret/storage setup and frontend portals remain subsequent phases. Confirm the final subdomain, video provider and payment/email providers before production configuration.
+- [ ] Supabase project created; migrations applied.
+- [ ] Auth redirect URLs and email templates configured.
+- [ ] RLS reviewed and tested as anon, student, enrolled student, subscriber and admin.
+- [ ] First admin role assigned through trusted admin tooling.
+- [ ] R2 bucket private; no public bucket URL enabled.
+- [ ] Worker secrets and allowed origin configured.
+- [ ] Video object keys populated for lessons.
+- [ ] Worker tests cover 401, inaccessible lesson, 404, full response, HEAD and Range/206.
+- [ ] Frontend playback uses an auth-capable streaming strategy for large files.
+- [ ] Production monitoring, backups, rate limits and payment webhook verification configured.
