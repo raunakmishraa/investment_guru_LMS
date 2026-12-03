@@ -1,14 +1,24 @@
-# Python / Django
-__pycache__/
-*.py[cod]
-*.sqlite3
-.venv/
-venv/
+# Environment and secrets
 .env
 .env.*
 !.env.example
-staticfiles/
-media/
+.dev.vars
+*.pem
+*.key
+
+# Dependencies and generated files
+node_modules/
+.wrangler/
+dist/
+build/
+coverage/
+*.log
+
+# Python caches (legacy tooling / scripts)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
 .pytest_cache/
 .coverage
 htmlcov/

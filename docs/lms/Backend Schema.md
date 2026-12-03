@@ -33,13 +33,13 @@ profiles 1---N lesson_progress N---1 lessons
 - Admins can manage course content and enrolments. Admin role assignment is a trusted operator action, never a signup field.
 - The helper `has_course_access(uuid)` is used by RLS and the video gateway's lesson lookup.
 
-## Video object metadata
+## Video object metadata and playback
 
 `lessons.video_object_key` stores a private R2 key, not a public URL. Example:
 
 `courses/technical-analysis/module-01/lesson-01.mp4`
 
-The Worker receives a lesson UUID, validates the Supabase access token, and fetches that lesson row using the caller's JWT. Postgres RLS filters inaccessible lessons. Only then does the Worker read the corresponding object from the private R2 bucket.
+The browser first calls the Worker session endpoint with its Supabase access token. The Worker validates the token with Supabase Auth and queries the lesson row while forwarding the user's JWT. PostgreSQL RLS filters inaccessible lessons. On success, the Worker issues a five-minute HMAC-signed, HttpOnly cookie scoped to that lesson's stream path. The signed cookie carries the private object key; the stream endpoint verifies its signature and expiry before reading the object from the private R2 bucket. The R2 bucket itself remains private and its origin URL is never sent to the browser.
 
 ## Important operational notes
 
@@ -47,3 +47,4 @@ The Worker receives a lesson UUID, validates the Supabase access token, and fetc
 - The example schema treats an active subscription as access to all courses; replace this with plan-to-course entitlements if plans differ.
 - Review and test all policies in a non-production project before launch.
 - Admin access is controlled by `profiles.role`; protect SQL editor and service-role credentials.
+- The playback cookie is a short-lived access capability, not DRM; it does not prevent screen recording.
