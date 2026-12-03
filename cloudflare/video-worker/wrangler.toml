@@ -6,7 +6,6 @@ workers_dev = true
 [[r2_buckets]]
 binding = "VIDEOS"
 bucket_name = "investment-guru-private-videos"
-preview_bucket_name = "investment-guru-private-videos-preview"
 
 [vars]
 # Set ALLOWED_ORIGIN to your deployed LMS origin before deployment.

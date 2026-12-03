@@ -147,10 +147,6 @@ export default {
     if (range === "invalid") {
       return respond(null, 416, env, { "Content-Range": `bytes */${object.size}`, "Accept-Ranges": "bytes" });
     }
-    const options = range ? { range: { offset: range.offset, length: range.length } } : undefined;
-    const video = await env.VIDEOS.get(claims.objectKey, options);
-    if (!video) return respond("Video not found", 404, env);
-
     const headers = new Headers({
       "Content-Type": object.httpMetadata?.contentType ?? "video/mp4",
       "Accept-Ranges": "bytes",
@@ -164,6 +160,9 @@ export default {
       headers.set("Content-Length", String(object.size));
     }
     if (request.method === "HEAD") return respond(null, range ? 206 : 200, env, headers);
+    const options = range ? { range: { offset: range.offset, length: range.length } } : undefined;
+    const video = await env.VIDEOS.get(claims.objectKey, options);
+    if (!video) return respond("Video not found", 404, env);
     return respond(video.body, range ? 206 : 200, env, headers);
   },
 };
