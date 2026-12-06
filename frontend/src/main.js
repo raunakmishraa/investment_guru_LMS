@@ -1,0 +1,221 @@
+import { createClient } from "@supabase/supabase-js";
+import "./style.css";
+
+const env = import.meta.env;
+const supabaseUrl = env.VITE_SUPABASE_URL;
+const anonKey = env.VITE_SUPABASE_ANON_KEY;
+const workerUrl = (env.VITE_VIDEO_WORKER_URL || "http://localhost:8787").replace(/\/$/, "");
+const $ = (selector, root = document) => root.querySelector(selector);
+const app = $("#app");
+let session = null;
+let profile = null;
+let currentCourse = null;
+let currentLesson = null;
+let coursesCache = [];
+
+if (!supabaseUrl || !anonKey) {
+  app.innerHTML = '<main class="setup"><h1>Connect your Supabase project</h1><p>Create <code>frontend/.env</code> from <code>frontend/.env.example</code>, then add your project URL and publishable/anon key.</p><p>Restart <code>npm run dev</code> after saving the file.</p></main>';
+  throw new Error("Missing Supabase frontend environment variables");
+}
+const supabase = createClient(supabaseUrl, anonKey);
+
+const esc = (value = "") => String(value).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const money = value => new Intl.NumberFormat("en-IN", { style:"currency", currency:"INR", maximumFractionDigits:0 }).format(Number(value || 0));
+const notice = (message, type = "info") => {
+  const el = $("#toast");
+  if (!el) return;
+  el.textContent = message; el.className = "toast show " + type;
+  clearTimeout(notice.timer); notice.timer = setTimeout(() => el.className = "toast", 4200);
+};
+const bankDetails = () => `
+  <div class="bank-card"><small>PAYMENT DETAILS</small><strong>${esc(env.VITE_PAYMENT_BANK_NAME || "Contact the academy")}</strong>
+  <span>Account name: ${esc(env.VITE_PAYMENT_ACCOUNT_NAME || "Investment Guru")}</span>
+  <span>Account number: ${esc(env.VITE_PAYMENT_ACCOUNT_NUMBER || "Ask the administrator")}</span>
+  <p>Transfer the course fee and upload your payment receipt. An administrator will verify it before enrolment is activated.</p></div>`;
+
+function shell(content, active = "home") {
+  const logged = !!session;
+  app.innerHTML = `
+    <header class="topbar"><a class="brand" href="#" data-nav="home"><span class="brand-mark">IG</span><span>INVESTMENT GURU<small>ACADEMY</small></span></a>
+      <nav><a href="#" data-nav="home" class="${active==="home"?"active":""}">Home</a><a href="#" data-nav="courses" class="${active==="courses"?"active":""}">Courses</a>
+      ${logged ? '<a href="#" data-nav="dashboard">My learning</a>' : ""}${profile?.role==="admin" ? '<a href="#" data-nav="admin">Admin</a>' : ""}</nav>
+      <div class="top-actions">${logged ? `<span class="user-chip">${esc(profile?.full_name || session.user.email)}</span><button class="btn btn-outline btn-sm" id="logout">Sign out</button>` : '<button class="btn btn-primary btn-sm" data-nav="login">Sign in</button>'}</div>
+      <button class="mobile-menu" id="mobile-menu" aria-label="Open navigation">☰</button>
+    </header>
+    <main>${content}</main><footer><div class="container footer-inner"><div class="brand footer-brand"><span class="brand-mark">IG</span><span>INVESTMENT GURU<small>ACADEMY</small></span></div><span>Learn with clarity. Invest with confidence.</span><span>© ${new Date().getFullYear()} Investment Guru</span></div></footer>
+    <div id="toast" class="toast" role="status"></div>`;
+  app.querySelectorAll("[data-nav]").forEach(el => el.addEventListener("click", e => { e.preventDefault(); navigate(el.dataset.nav); }));
+  $("#logout")?.addEventListener("click", async () => { await supabase.auth.signOut(); session = null; profile = null; navigate("home"); });
+  $("#mobile-menu")?.addEventListener("click", () => $("nav")?.classList.toggle("nav-open"));
+}
+
+async function refreshSession() {
+  const { data } = await supabase.auth.getSession();
+  session = data.session;
+  profile = null;
+  if (session) {
+    const { data: p } = await supabase.from("profiles").select("id,full_name,role").eq("id", session.user.id).maybeSingle();
+    profile = p;
+  }
+}
+async function navigate(page = "home", id = null) {
+  if (page === "dashboard" || page === "admin" || page === "lesson") {
+    await refreshSession();
+    if (!session) return authPage("login");
+  }
+  if (page === "admin" && profile?.role !== "admin") return navigate("dashboard");
+  if (page === "home") return homePage();
+  if (page === "courses") return coursesPage();
+  if (page === "login" || page === "signup") return authPage(page);
+  if (page === "dashboard") return dashboardPage();
+  if (page === "admin") return adminPage();
+  if (page === "course") return coursePage(id);
+  if (page === "lesson") return lessonPage(id);
+}
+
+async function homePage() {
+  const { data } = await supabase.from("courses").select("id,title,slug,description,thumbnail_url,price,is_free").eq("status","published").order("created_at",{ascending:false}).limit(3);
+  coursesCache = data || [];
+  shell(`
+    <section class="hero"><div class="container hero-grid"><div><span class="eyebrow"><i></i> INVESTMENT GURU ACADEMY</span><h1>Build wealth with <em>knowledge.</em></h1><p class="hero-copy">Practical investing education, structured learning paths and expert-led lessons to help you make more informed financial decisions.</p><div class="hero-actions"><button class="btn btn-primary" data-nav="courses">Explore courses <b>↗</b></button><button class="btn btn-quiet" data-nav="${session?"dashboard":"signup"}">${session?"Go to my learning":"Create free account"} <span>→</span></button></div><div class="hero-proof"><span class="proof-dot">✓</span> Learn at your own pace <span class="proof-sep">·</span> Secure student access</div></div>
+    <div class="hero-art"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="market-card"><div class="market-top"><span>YOUR FINANCIAL JOURNEY</span><b>↗</b></div><div class="market-number">01 <small>/ LEARN</small></div><div class="market-line"><i></i></div><div class="market-bottom"><span>Knowledge compounds.</span><span class="green-text">Start today ↗</span></div></div><div class="floating-note"><span>✳</span><div><b>Learn. Apply. Grow.</b><small>One lesson at a time</small></div></div><div class="hero-stamp">INVEST<br>IN YOU</div></div></div></section>
+    <section class="section container"><div class="section-head"><div><span class="eyebrow">CURATED LEARNING</span><h2>Featured courses</h2></div><button class="text-link" data-nav="courses">View all courses ↗</button></div><div id="featured" class="course-grid">${courseCards(coursesCache)}</div></section>
+    <section class="statement"><div class="container statement-inner"><span class="eyebrow">THE INVESTMENT GURU APPROACH</span><h2>Financial confidence isn't a shortcut.<br><em>It's a skill you build.</em></h2><p>Learn the fundamentals, understand the markets and build a repeatable process — with lessons you can revisit whenever you need them.</p></div></section>
+    <section class="section container steps"><div class="section-head"><div><span class="eyebrow">SIMPLE BY DESIGN</span><h2>Your learning journey</h2></div></div><div class="step-grid"><article><b>01</b><h3>Choose a course</h3><p>Explore online and classroom learning options.</p></article><article><b>02</b><h3>Complete enrolment</h3><p>Submit your payment details and receipt for verification.</p></article><article><b>03</b><h3>Learn and progress</h3><p>Access your lessons and track your learning.</p></article></div></section>
+  `, "home");
+}
+function courseCards(items) {
+  if (!items?.length) return '<div class="empty-state">New courses are being prepared. Please check back soon.</div>';
+  return items.map((c,i)=>`<article class="course-card"><div class="course-cover cover-${i%3}"><span>INVESTMENT GURU</span><b>0${i+1}</b><div class="cover-orbit"></div></div><div class="course-info"><div class="course-meta"><span>${c.is_free?"FREE COURSE":"ONLINE PROGRAM"}</span><b>${c.is_free?"Free":money(c.price)}</b></div><h3>${esc(c.title)}</h3><p>${esc(c.description || "A structured learning experience designed to build practical investing knowledge.")}</p><button class="text-link" data-course="${c.id}">Explore course ↗</button></div></article>`).join("");
+}
+async function coursesPage() {
+  const { data, error } = await supabase.from("courses").select("id,title,slug,description,thumbnail_url,price,is_free").eq("status","published").order("created_at",{ascending:false});
+  coursesCache = data || [];
+  shell(`<section class="page-hero"><div class="container"><span class="eyebrow">THE COURSE CATALOGUE</span><h1>Learn with purpose.</h1><p>Explore our courses and find the right next step in your investing journey.</p></div></section><section class="section container"><div class="course-grid">${error?'<div class="empty-state">Unable to load courses. Check your Supabase setup and RLS policies.</div>':courseCards(coursesCache)}</div></section>`,"courses");
+  app.querySelectorAll("[data-course]").forEach(el=>el.addEventListener("click",()=>navigate("course",el.dataset.course)));
+}
+async function coursePage(id) {
+  const { data:c } = await supabase.from("courses").select("*").eq("id",id).single();
+  if (!c) return navigate("courses");
+  const { data:mods } = await supabase.from("course_modules").select("id,title,description,sort_order,lessons(id,title,description,duration_seconds,is_preview,sort_order,published)").eq("course_id",id).order("sort_order");
+  const lessons = (mods||[]).flatMap(m=>m.lessons||[]);
+  const enrolled = session ? await hasEnrollment(id) : false;
+  shell(`<section class="page-hero"><div class="container"><a class="back-link" href="#" data-nav="courses">← All courses</a><span class="eyebrow">COURSE OVERVIEW</span><h1>${esc(c.title)}</h1><p>${esc(c.description||"Build your knowledge with a guided course from Investment Guru Academy.")}</p><div class="hero-actions"><span class="price-large">${c.is_free?"Free":money(c.price)}</span>${enrolled?'<span class="pill success">You are enrolled</span>':`<button class="btn btn-primary" id="enrol">Request enrolment ↗</button>`}</div></div></section><section class="section container detail-layout"><div><h2>What you'll learn</h2><p class="detail-copy">${esc(c.description||"A practical, structured course with lessons designed to build your confidence.")}</p><h2>Course curriculum</h2><div class="curriculum">${(mods||[]).map(m=>`<div class="module"><div class="module-head"><b>${esc(m.title)}</b><small>${(m.lessons||[]).length} lessons</small></div>${(m.lessons||[]).sort((a,b)=>a.sort_order-b.sort_order).map(l=>`<button class="lesson-row lesson-open" data-lesson="${l.id}" ${(!enrolled && !l.is_preview)?"disabled":""}><span>▶</span><span>${esc(l.title)}</span><small>${l.is_preview?"Preview":(enrolled?"Open lesson":"Locked")}</small></button>`).join("")}</div>`).join("")||'<p class="muted">Curriculum will be available soon.</p>'}</div></div><aside class="enrol-card"><span class="eyebrow">START LEARNING</span><h3>${esc(c.title)}</h3><div class="price-large">${c.is_free?"Free":money(c.price)}</div><p>Enrolment is activated after any required payment is verified by the academy team.</p>${enrolled?'<button class="btn btn-primary full" data-nav="dashboard">Open my learning</button>':`<button class="btn btn-primary full" id="enrol-aside">${c.is_free?"Enrol in free course":"Request enrolment"}</button>`}</aside></section>`,"courses");
+  app.querySelectorAll("[data-lesson]").forEach(el=>el.onclick=()=>navigate("lesson",el.dataset.lesson));
+  const action=()=>session?enrolmentDialog(c):authPage("signup");
+  $("#enrol")?.addEventListener("click",action); $("#enrol-aside")?.addEventListener("click",action);
+}
+async function hasEnrollment(courseId) {
+  const { data } = await supabase.from("enrollments").select("id").eq("course_id",courseId).eq("user_id",session.user.id).in("status",["active","completed"]).maybeSingle();
+  return !!data;
+}
+function enrolmentDialog(course) {
+  const modal=document.createElement("div"); modal.className="modal-backdrop";
+  modal.innerHTML=`<div class="modal"><button class="modal-close" aria-label="Close">×</button><span class="eyebrow">COURSE ENROLMENT</span><h2>Request your place</h2><p>${esc(course.title)}</p>${course.is_free?'<p>This is a free course. Submit your request to be enrolled.</p>':bankDetails()+`<label class="field">Payment reference (optional)<input id="payment-ref" placeholder="Transaction ID / reference"></label><label class="field">Upload payment receipt<input id="payment-file" type="file" accept="image/*,.pdf" required></label>`}<button class="btn btn-primary full" id="submit-enrolment">Submit request</button><small class="muted">Your request will remain pending until reviewed by an administrator.</small></div>`;
+  app.append(modal); $(".modal-close",modal).onclick=()=>modal.remove(); modal.addEventListener("click",e=>{if(e.target===modal)modal.remove();});
+  $("#submit-enrolment",modal).onclick=async()=>{
+    const button=$("#submit-enrolment",modal); button.disabled=true; button.textContent="Submitting…";
+    try {
+      let proofPath=null, reference=$("#payment-ref",modal)?.value.trim()||null;
+      if(!course.is_free) {
+        const file=$("#payment-file",modal)?.files?.[0]; if(!file) throw new Error("Please upload your payment receipt.");
+        if(file.size>8*1024*1024) throw new Error("Receipt must be smaller than 8 MB.");
+        const ext=(file.name.split(".").pop()||"bin").toLowerCase();
+        proofPath=`${session.user.id}/${crypto.randomUUID()}.${ext}`;
+        const upload=await supabase.storage.from("payment-proofs").upload(proofPath,file,{upsert:false,contentType:file.type||"application/octet-stream"});
+        if(upload.error) throw upload.error;
+      }
+      if(course.is_free) {
+        const {error:enrolError}=await supabase.from("enrollments").upsert({user_id:session.user.id,course_id:course.id,status:"active"},{onConflict:"user_id,course_id"});
+        if(enrolError) throw enrolError;
+      } else {
+        const {error}=await supabase.from("payment_submissions").insert({user_id:session.user.id,course_id:course.id,amount:course.price,payment_reference:reference,proof_path:proofPath,status:"pending"});
+        if(error) throw error;
+      }
+      modal.remove(); notice(course.is_free?"You are enrolled!":"Request submitted. The team will verify your payment."); navigate("dashboard");
+    } catch(e) { notice(e.message||"Unable to submit request.","error"); button.disabled=false; button.textContent="Submit request"; }
+  };
+}
+async function authPage(mode) {
+  shell(`<section class="auth-wrap"><div class="auth-aside"><span class="eyebrow">INVEST IN YOURSELF</span><h1>Knowledge is the first step to wealth.</h1><p>Sign in to continue your learning journey with Investment Guru Academy.</p><div class="auth-quote">“The best investment you can make is in yourself.”</div></div><div class="auth-panel"><span class="eyebrow">${mode==="signup"?"CREATE YOUR ACCOUNT":"WELCOME BACK"}</span><h2>${mode==="signup"?"Start learning today.":"Sign in to your account."}</h2><form id="auth-form"><label class="field">Full name<input id="full-name" ${mode==="signup"?"required":"hidden"} placeholder="Your name" autocomplete="name"></label><label class="field">Email address<input id="email" type="email" required placeholder="you@example.com" autocomplete="email"></label><label class="field">Password<input id="password" type="password" required minlength="8" placeholder="At least 8 characters" autocomplete="${mode==="signup"?"new-password":"current-password"}"></label><button class="btn btn-primary full" type="submit">${mode==="signup"?"Create account":"Sign in"} ↗</button></form><p class="auth-switch">${mode==="signup"?'Already have an account? <a href="#" id="switch-auth">Sign in</a>':'New to Investment Guru? <a href="#" id="switch-auth">Create an account</a>'}</p><a href="#" id="forgot" class="muted small-link">Forgot password?</a></div></section>`,mode);
+  $("#switch-auth").onclick=e=>{e.preventDefault();authPage(mode==="signup"?"login":"signup");};
+  $("#forgot").onclick=async e=>{e.preventDefault();const email=$("#email").value;if(!email)return notice("Enter your email address first.","error");const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:location.origin});notice(error?.message||"Password reset email sent.");};
+  $("#auth-form").onsubmit=async e=>{
+    e.preventDefault();const button=$("button[type=submit]",e.currentTarget);button.disabled=true;button.textContent="Please wait…";
+    const email=$("#email").value.trim(),password=$("#password").value;
+    let result;
+    if(mode==="signup") result=await supabase.auth.signUp({email,password,options:{data:{full_name:$("#full-name").value.trim()}}});
+    else result=await supabase.auth.signInWithPassword({email,password});
+    if(result.error){notice(result.error.message,"error");button.disabled=false;button.textContent=mode==="signup"?"Create account":"Sign in";return;}
+    if(mode==="signup"&&!result.data.session){notice("Account created. Check your email to verify, then sign in.");return navigate("login");}
+    await refreshSession();notice(mode==="signup"?"Welcome to the academy!":"Signed in successfully.");navigate("dashboard");
+  };
+}
+async function dashboardPage() {
+  await refreshSession();
+  const [{data:enrolments},{data:requests}] = await Promise.all([
+    supabase.from("enrollments").select("id,status,enrolled_at,courses(id,title,description)").eq("user_id",session.user.id),
+    supabase.from("payment_submissions").select("id,status,amount,created_at,courses(title)").eq("user_id",session.user.id).order("created_at",{ascending:false})
+  ]);
+  shell(`<section class="page-hero compact"><div class="container"><span class="eyebrow">STUDENT SPACE</span><h1>Welcome back, ${esc(profile?.full_name||session.user.email?.split("@")[0])}.</h1><p>Your courses, requests and learning progress — all in one place.</p></div></section><section class="section container"><div class="dash-heading"><div><span class="eyebrow">MY LEARNING</span><h2>Your enrolled courses</h2></div><button class="btn btn-outline" data-nav="courses">Explore courses ↗</button></div><div class="dash-courses">${(enrolments||[]).filter(e=>e.status!=="revoked").map(e=>`<article class="dash-course"><div class="dash-icon">IG</div><div><h3>${esc(e.courses?.title||"Course")}</h3><p>${esc(e.courses?.description||"Continue your course lessons.")}</p><span class="pill success">${esc(e.status)}</span></div><button class="btn btn-primary btn-sm" data-open-course="${e.courses?.id}">Continue →</button></article>`).join("")||'<div class="empty-state">You have not enrolled in a course yet. Explore the catalogue to get started.</div>'}</div><div class="section-head request-title"><div><span class="eyebrow">ENROLMENT ACTIVITY</span><h2>Payment requests</h2></div></div><div class="request-list">${(requests||[]).map(r=>`<div class="request-row"><div><b>${esc(r.courses?.title||"Course")}</b><small>${new Date(r.created_at).toLocaleDateString()}</small></div><span>${money(r.amount)}</span><span class="pill ${r.status==="approved"?"success":r.status==="rejected"?"danger":"pending"}">${esc(r.status)}</span></div>`).join("")||'<p class="muted">No payment requests yet.</p>'}</div></section>`,"dashboard");
+  app.querySelectorAll("[data-open-course]").forEach(el=>el.onclick=()=>navigate("course",el.dataset.openCourse));
+}
+async function adminPage() {
+  await refreshSession(); if(profile?.role!=="admin")return navigate("dashboard");
+  const [{data:payments},{data:allCourses},{data:students}] = await Promise.all([
+    supabase.from("payment_submissions").select("id,user_id,course_id,amount,payment_reference,proof_path,status,created_at,profiles(full_name),courses(title)").order("created_at",{ascending:false}),
+    supabase.from("courses").select("id,title,status,price,is_free").order("created_at",{ascending:false}),
+    supabase.from("profiles").select("id,full_name,role").eq("role","student").order("created_at",{ascending:false}).limit(100)
+  ]);
+  shell(`<section class="page-hero compact"><div class="container"><span class="eyebrow">ACADEMY MANAGEMENT</span><h1>Admin workspace.</h1><p>Manage courses, review payment proofs and activate student enrolments.</p></div></section><section class="section container"><div class="admin-stats"><div><small>COURSES</small><b>${allCourses?.length||0}</b></div><div><small>STUDENTS</small><b>${students?.length||0}</b></div><div><small>PAYMENT REQUESTS</small><b>${(payments||[]).filter(p=>p.status==="pending").length}</b></div></div><div class="admin-section-head"><div><span class="eyebrow">COURSE CATALOGUE</span><h2>Manage courses</h2></div><button class="btn btn-primary" id="new-course">+ Add course</button></div><div class="admin-course-list">${(allCourses||[]).map(c=>`<div class="admin-course"><div><b>${esc(c.title)}</b><small>${c.is_free?"Free":money(c.price)} · ${esc(c.status)}</small></div><button class="btn btn-outline btn-sm" data-edit-course="${c.id}">Add lessons</button></div>`).join("")}</div><div class="section-head request-title"><div><span class="eyebrow">MANUAL VERIFICATION</span><h2>Payment submissions</h2></div></div><div class="admin-payments">${(payments||[]).map(p=>`<article class="payment-row"><div><b>${esc(p.profiles?.full_name||p.user_id)}</b><small>${esc(p.courses?.title||"Course")} · ${new Date(p.created_at).toLocaleString()}</small><small>Amount: ${money(p.amount)} · Ref: ${esc(p.payment_reference||"—")}</small></div><span class="pill ${p.status==="approved"?"success":p.status==="rejected"?"danger":"pending"}">${esc(p.status)}</span><div class="payment-actions">${p.proof_path?'<button class="text-link" data-proof="'+esc(p.proof_path)+'">View receipt ↗</button>':""}${p.status==="pending"?'<button class="btn btn-primary btn-sm" data-approve="'+p.id+'" data-user="'+p.user_id+'" data-course="'+p.course_id+'">Approve & enrol</button><button class="btn btn-outline btn-sm" data-reject="'+p.id+'">Reject</button>':""}</div></article>`).join("")||'<div class="empty-state">No payment submissions yet.</div>'}</div></section>`,"admin");
+  $("#new-course").onclick=()=>courseEditor();
+  app.querySelectorAll("[data-approve]").forEach(el=>el.onclick=()=>approvePayment(el));
+  app.querySelectorAll("[data-reject]").forEach(el=>el.onclick=()=>rejectPayment(el.dataset.reject));
+  app.querySelectorAll("[data-proof]").forEach(el=>el.onclick=()=>viewProof(el.dataset.proof));
+  app.querySelectorAll("[data-edit-course]").forEach(el=>el.onclick=()=>lessonEditor(el.dataset.editCourse));
+}
+async function approvePayment(el) {
+  el.disabled=true;
+  const {error:enrolError}=await supabase.from("enrollments").upsert({user_id:el.dataset.user,course_id:el.dataset.course,status:"active"},{onConflict:"user_id,course_id"});
+  if(enrolError){notice(enrolError.message,"error");el.disabled=false;return;}
+  const {error}=await supabase.from("payment_submissions").update({status:"approved",reviewed_at:new Date().toISOString(),reviewed_by:session.user.id}).eq("id",el.dataset.approve);
+  if(error){notice(error.message,"error");el.disabled=false;return;}
+  notice("Payment approved and student enrolled.");adminPage();
+}
+async function rejectPayment(id) {
+  const {error}=await supabase.from("payment_submissions").update({status:"rejected",reviewed_at:new Date().toISOString(),reviewed_by:session.user.id}).eq("id",id);
+  if(error)return notice(error.message,"error");notice("Payment request rejected.");adminPage();
+}
+async function viewProof(path) {
+  const {data,error}=await supabase.storage.from("payment-proofs").createSignedUrl(path,180);
+  if(error)return notice(error.message,"error");window.open(data.signedUrl,"_blank","noopener");
+}
+function courseEditor() {
+  const modal=document.createElement("div");modal.className="modal-backdrop";
+  modal.innerHTML=`<div class="modal"><button class="modal-close">×</button><span class="eyebrow">NEW COURSE</span><h2>Create a course</h2><form id="course-form"><label class="field">Course title<input id="c-title" required></label><label class="field">URL slug<input id="c-slug" required placeholder="investing-foundations"></label><label class="field">Description<textarea id="c-desc" rows="4"></textarea></label><label class="field">Price (INR)<input id="c-price" type="number" min="0" value="0"></label><label class="check"><input id="c-free" type="checkbox"> This is a free course</label><label class="check"><input id="c-publish" type="checkbox"> Publish immediately</label><button class="btn btn-primary full">Create course</button></form></div>`;
+  app.append(modal);$(".modal-close",modal).onclick=()=>modal.remove();
+  $("#course-form",modal).onsubmit=async e=>{e.preventDefault();const {error}=await supabase.from("courses").insert({title:$("#c-title").value,slug:$("#c-slug").value,description:$("#c-desc").value,price:Number($("#c-price").value),is_free:$("#c-free").checked,status:$("#c-publish").checked?"published":"draft",published_at:$("#c-publish").checked?new Date().toISOString():null});if(error)return notice(error.message,"error");modal.remove();notice("Course created.");adminPage();};
+}
+async function lessonEditor(courseId) {
+  const {data:modules}=await supabase.from("course_modules").select("id,title").eq("course_id",courseId).order("sort_order");
+  const modal=document.createElement("div");modal.className="modal-backdrop";
+  modal.innerHTML=`<div class="modal"><button class="modal-close">×</button><span class="eyebrow">CURRICULUM BUILDER</span><h2>Add course content</h2><form id="module-form"><label class="field">New module title<input id="module-title" required></label><button class="btn btn-outline full">Add module</button></form><hr><form id="lesson-form"><label class="field">Module<select id="module-id" required>${(modules||[]).map(m=>`<option value="${m.id}">${esc(m.title)}</option>`).join("")}</select></label><label class="field">Lesson title<input id="lesson-title" required></label><label class="field">R2 video object key<input id="lesson-key" placeholder="courses/example/lesson-01.mp4"></label><label class="check"><input id="lesson-preview" type="checkbox"> Free preview lesson</label><label class="check"><input id="lesson-published" type="checkbox" checked> Publish lesson</label><button class="btn btn-primary full">Add lesson</button></form><small class="muted">Upload video files to the private R2 bucket separately; store only the object key here.</small></div>`;
+  app.append(modal);$(".modal-close",modal).onclick=()=>modal.remove();
+  $("#module-form",modal).onsubmit=async e=>{e.preventDefault();const {error}=await supabase.from("course_modules").insert({course_id:courseId,title:$("#module-title").value,sort_order:(modules||[]).length});if(error)return notice(error.message,"error");modal.remove();notice("Module added. Open the curriculum builder again to add lessons.");lessonEditor(courseId);};
+  $("#lesson-form",modal).onsubmit=async e=>{e.preventDefault();const title=$("#lesson-title").value;const {error}=await supabase.from("lessons").insert({course_id:courseId,module_id:$("#module-id").value,title,video_object_key:$("#lesson-key").value||null,is_preview:$("#lesson-preview").checked,published:$("#lesson-published").checked,sort_order:0});if(error)return notice(error.message,"error");modal.remove();notice("Lesson added.");adminPage();};
+}
+async function lessonPage(lessonId) {
+  await refreshSession();
+  const {data:lesson}=await supabase.from("lessons").select("id,title,description,course_id,video_object_key,course_modules(title)").eq("id",lessonId).single();
+  if(!lesson)return navigate("dashboard");
+  currentLesson=lesson;
+  shell(`<section class="section container player-page"><a href="#" class="back-link" data-nav="dashboard">← My learning</a><span class="eyebrow">NOW LEARNING · ${esc(lesson.course_modules?.title||"")}</span><h1>${esc(lesson.title)}</h1><div class="video-frame"><video id="lesson-video" controls playsinline preload="metadata"></video><div class="video-placeholder" id="video-placeholder"><span>▶</span><b>Your lesson is ready</b><small>Press play to start the protected stream</small><button class="btn btn-primary" id="start-video">Start lesson</button></div></div><p class="detail-copy">${esc(lesson.description||"Take notes and learn at your own pace.")}</p></section>`,"dashboard");
+  $("#start-video").onclick=async()=>{const btn=$("#start-video");btn.disabled=true;btn.textContent="Authorising…";try{const {data:{session:s}}=await supabase.auth.getSession();const response=await fetch(`${workerUrl}/api/lessons/${lesson.id}/session`,{method:"POST",credentials:"include",headers:{Authorization:`Bearer ${s.access_token}`}});if(!response.ok)throw new Error(await response.text());$("#video-placeholder").hidden=true;const video=$("#lesson-video");video.crossOrigin="use-credentials";video.src=`${workerUrl}/api/lessons/${lesson.id}/stream`;await video.play();}catch(e){notice(e.message||"Unable to start video","error");btn.disabled=false;btn.textContent="Try again";}};
+}
+async function init() {
+  await refreshSession();
+  supabase.auth.onAuthStateChange(async(_event,newSession)=>{session=newSession;await refreshSession();});
+  navigate("home");
+}
+document.addEventListener("click",e=>{const card=e.target.closest("[data-course]");if(card)navigate("course",card.dataset.course);});
+init();
