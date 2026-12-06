@@ -125,11 +125,12 @@ function enrolmentDialog(course) {
         const upload=await supabase.storage.from("payment-proofs").upload(proofPath,file,{upsert:false,contentType:file.type||"application/octet-stream"});
         if(upload.error) throw upload.error;
       }
-      const {error}=await supabase.from("payment_submissions").insert({user_id:session.user.id,course_id:course.id,amount:course.is_free?0:course.price,payment_reference:reference,proof_path:proofPath,status:course.is_free?"approved":"pending"});
-      if(error) throw error;
       if(course.is_free) {
-        const {error:enrolError}=await supabase.from("enrollments").insert({user_id:session.user.id,course_id:course.id,status:"active"});
-        if(enrolError && !String(enrolError.message).includes("duplicate")) throw enrolError;
+        const {error:enrolError}=await supabase.from("enrollments").upsert({user_id:session.user.id,course_id:course.id,status:"active"},{onConflict:"user_id,course_id"});
+        if(enrolError) throw enrolError;
+      } else {
+        const {error}=await supabase.from("payment_submissions").insert({user_id:session.user.id,course_id:course.id,amount:course.price,payment_reference:reference,proof_path:proofPath,status:"pending"});
+        if(error) throw error;
       }
       modal.remove(); notice(course.is_free?"You are enrolled!":"Request submitted. The team will verify your payment."); navigate("dashboard");
     } catch(e) { notice(e.message||"Unable to submit request.","error"); button.disabled=false; button.textContent="Submit request"; }
