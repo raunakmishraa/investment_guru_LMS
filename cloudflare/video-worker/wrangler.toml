@@ -9,4 +9,4 @@ bucket_name = "investment-guru-private-videos"
 
 [vars]
 # Set ALLOWED_ORIGIN to your deployed LMS origin before deployment.
-ALLOWED_ORIGIN = "https://YOUR_LMS_DOMAIN"
+ALLOWED_ORIGIN = "https://localhost:5173"
