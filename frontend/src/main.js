@@ -34,19 +34,28 @@ const bankDetails = () => `
   <p>Transfer the course fee and upload your payment receipt. An administrator will verify it before enrolment is activated.</p></div>`;
 
 function shell(content, active = "home") {
-  const logged = !!session;
-  app.innerHTML = `
-    <header class="topbar"><a class="brand" href="#" data-nav="home"><img class="brand-logo" src="/assets/investment-guru-logo.jpg" alt="Investment Guru"><span>INVESTMENT GURU<small>ACADEMY</small></span></a>
-      <nav><a href="#" data-nav="home" class="${active==="home"?"active":""}">Home</a><a href="#" data-nav="courses" class="${active==="courses"?"active":""}">Courses</a>
-      ${logged ? '<a href="#" data-nav="dashboard">My learning</a>' : ""}${profile?.role==="admin" ? '<a href="#" data-nav="admin">Admin</a>' : ""}</nav>
-      <div class="top-actions">${logged ? `<span class="user-chip">${esc(profile?.full_name || session.user.email)}</span><button class="btn btn-outline btn-sm" id="logout">Sign out</button>` : '<button class="btn btn-primary btn-sm" data-nav="login">Sign in</button>'}</div>
-      <button class="mobile-menu" id="mobile-menu" aria-label="Open navigation">☰</button>
-    </header>
-    <main>${content}</main><footer><div class="container footer-inner"><div class="brand footer-brand"><img class="brand-logo" src="/assets/investment-guru-logo.jpg" alt="Investment Guru"><span>INVESTMENT GURU<small>ACADEMY</small></span></div><span>Because every investor needs a guru.</span><span>© ${new Date().getFullYear()} Investment Guru · Kathmandu, Nepal</span></div></footer>
-    <div id="toast" class="toast" role="status"></div>`;
-  app.querySelectorAll("[data-nav]").forEach(el => el.addEventListener("click", e => { e.preventDefault(); navigate(el.dataset.nav); }));
-  $("#logout")?.addEventListener("click", async () => { await supabase.auth.signOut(); session = null; profile = null; navigate("home"); });
-  $("#mobile-menu")?.addEventListener("click", () => $("nav")?.classList.toggle("nav-open"));
+ const site="https://www.investmentguru.com.np", logged=!!session;
+ app.innerHTML=`
+ <header class="site-header" id="header"><div class="container nav-wrap">
+  <a href="#" class="brand" data-nav="home" aria-label="Investment Guru Academy"><img src="/assets/investment-guru-logo.jpg" alt="Investment Guru logo"></a>
+  <button class="menu-toggle" id="mobile-menu" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
+  <nav class="main-nav" id="main-nav">
+   <a href="#" data-nav="home" class="${active==="home"?"active":""}">Home</a><a href="#" data-nav="courses" class="${active==="courses"?"active":""}">Trainings</a>
+   <a href="${site}/about.html" target="_blank" rel="noopener">About</a><a href="${site}/#services" target="_blank" rel="noopener">Services</a><a href="${site}/contact.html" target="_blank" rel="noopener">Contact</a>
+   ${logged?'<a href="#" data-nav="dashboard">My learning</a><a href="#" data-nav="profile" class="'+(active==="profile"?"active":"")+'">My profile</a>':""}
+   ${profile?.role==="admin"?'<a href="#" data-nav="admin">Admin</a>':""}
+  </nav>
+  <div class="top-actions">${logged?'<span class="user-chip">'+esc(profile?.full_name||session.user.email)+'</span><button class="btn btn-primary btn-sm" id="logout">Sign out</button>':'<a class="nav-cta" href="'+site+'/consultation.html" target="_blank" rel="noopener">Free Consultation <span>↗</span></a><button class="btn btn-primary btn-sm" data-nav="login">Sign in</button>'}</div>
+ </div></header><main>${content}</main>
+ <footer class="site-footer"><div class="container footer-top">
+  <div class="footer-brand"><a href="#" data-nav="home"><img src="/assets/investment-guru-logo.jpg" alt="Investment Guru logo"></a><p>Because every investor needs a guru.</p></div>
+  <div><h4>Company</h4><a href="#" data-nav="courses">Trainings</a><a href="${site}/about.html" target="_blank" rel="noopener">About Us</a><a href="${site}/consultation.html" target="_blank" rel="noopener">Schedule a Call</a><a href="#" data-nav="courses">Explore Courses</a><a href="${site}/contact.html" target="_blank" rel="noopener">Contact Us</a></div>
+  <div><h4>Services</h4><a href="${site}/#services" target="_blank" rel="noopener">Market Analysis</a><a href="#" data-nav="courses">Training</a><a href="${site}/consultation.html" target="_blank" rel="noopener">Consultations</a><a href="${site}/#services" target="_blank" rel="noopener">Strategy Planning</a></div>
+  <div><h4>Contact</h4><a href="tel:+97715313800">01-5313800</a><a href="tel:+9779767473560">9767473560</a><a href="mailto:investmentguru.np@gmail.com">investmentguru.np@gmail.com</a><p>Kathmandu, Nepal</p></div>
+ </div><div class="container footer-bottom"><span>© ${new Date().getFullYear()} Investment Guru. All rights reserved.</span><span>Investing involves risk. Make informed decisions.</span></div></footer><div id="toast" class="toast" role="status"></div>`;
+ app.querySelectorAll("[data-nav]").forEach(el=>el.addEventListener("click",e=>{e.preventDefault();navigate(el.dataset.nav);$("#main-nav")?.classList.remove("nav-open");$("#mobile-menu")?.setAttribute("aria-expanded","false");}));
+ $("#logout")?.addEventListener("click",async()=>{await supabase.auth.signOut();session=null;profile=null;navigate("home");});
+ $("#mobile-menu")?.addEventListener("click",()=>{const nav=$("#main-nav"),open=nav?.classList.toggle("nav-open");$("#mobile-menu")?.setAttribute("aria-expanded",String(!!open));});
 }
 
 async function refreshSession() {
@@ -54,12 +63,12 @@ async function refreshSession() {
   session = data.session;
   profile = null;
   if (session) {
-    const { data: p } = await supabase.from("profiles").select("id,full_name,role").eq("id", session.user.id).maybeSingle();
+    const { data: p } = await supabase.from("profiles").select("id,full_name,avatar_url,role").eq("id", session.user.id).maybeSingle();
     profile = p;
   }
 }
 async function navigate(page = "home", id = null) {
-  if (page === "dashboard" || page === "admin" || page === "lesson") {
+  if (page === "dashboard" || page === "admin" || page === "lesson" || page === "profile") {
     await refreshSession();
     if (!session) return authPage("login");
   }
@@ -68,6 +77,7 @@ async function navigate(page = "home", id = null) {
   if (page === "courses") return coursesPage();
   if (page === "login" || page === "signup") return authPage(page);
   if (page === "dashboard") return dashboardPage();
+  if (page === "profile") return profilePage();
   if (page === "admin") return adminPage();
   if (page === "course") return coursePage(id);
   if (page === "lesson") return lessonPage(id);
@@ -183,6 +193,32 @@ async function authPage(mode) {
     await refreshSession();notice(mode==="signup"?"Welcome to the academy!":"Signed in successfully.");navigate("dashboard");
   };
 }
+async function profilePage(){
+ await refreshSession();
+ const fullName=profile?.full_name||session.user.user_metadata?.full_name||"",avatar=profile?.avatar_url||"";
+ const initials=(fullName||session.user.email||"IG").trim().split(/\s+/).slice(0,2).map(x=>x[0]?.toUpperCase()||"").join("");
+ shell(`
+ <section class="page-hero compact profile-hero"><div class="container"><span class="eyebrow">YOUR ACCOUNT</span><h1>Profile settings.</h1><p>Keep your personal details up to date throughout your learning journey.</p></div></section>
+ <section class="section container profile-layout"><aside class="profile-summary"><div class="profile-avatar" id="profile-avatar">${avatar?'<img src="'+esc(avatar)+'" alt="Profile photo">':esc(initials||"IG")}</div><h2>${esc(fullName||"Student profile")}</h2><p>${esc(session.user.email)}</p><span class="pill success">${esc(profile?.role||"student")}</span><div class="profile-summary-links"><button class="text-link" data-nav="dashboard">← Back to my learning</button></div></aside>
+ <div class="profile-form-card"><div class="profile-form-heading"><div><span class="eyebrow">PERSONAL INFORMATION</span><h2>Edit your details</h2></div><span class="profile-lock">🔒 Secure update</span></div>
+ <form id="profile-form"><label class="field">Full name<input id="profile-name" required maxlength="120" value="${esc(fullName)}" autocomplete="name"></label>
+ <label class="field">Profile photo URL <span class="muted">(optional)</span><input id="profile-avatar-url" type="url" placeholder="https://example.com/photo.jpg" value="${esc(avatar)}"></label>
+ <label class="field">Email address<input value="${esc(session.user.email)}" readonly disabled><small class="muted">Sign-in email is managed separately by account security.</small></label>
+ <div class="profile-security"><span class="eyebrow">CONFIRM IT'S YOU</span><p>Enter your current account password to authorise profile changes.</p><label class="field">Current password<input id="profile-password" type="password" required autocomplete="current-password" placeholder="Enter your current password"></label></div>
+ <div class="profile-form-actions"><button type="button" class="btn btn-outline" data-nav="dashboard">Cancel</button><button class="btn btn-primary" id="save-profile" type="submit">Save profile changes ↗</button></div></form></div></section>`,"profile");
+ const avatarInput=$("#profile-avatar-url"),avatarBox=$("#profile-avatar");
+ const renderAvatar=value=>{avatarBox.innerHTML=value?'<img src="'+esc(value)+'" alt="Profile photo preview">':esc(initials||"IG");const img=$("img",avatarBox);if(img)img.addEventListener("error",()=>{avatarBox.textContent=initials||"IG";},{once:true});};
+ avatarInput.addEventListener("input",()=>renderAvatar(avatarInput.value.trim()));
+ $("#profile-form").onsubmit=async e=>{e.preventDefault();const button=$("#save-profile");button.disabled=true;button.textContent="Verifying…";try{
+  const verify=await supabase.auth.signInWithPassword({email:session.user.email,password:$("#profile-password").value});
+  if(verify.error)throw new Error("Password confirmation failed. Please check your current password.");
+  const name=$("#profile-name").value.trim(),image=$("#profile-avatar-url").value.trim();
+  if(image){const parsed=new URL(image);if(!["http:","https:"].includes(parsed.protocol))throw new Error("Profile photo URL must use HTTPS or HTTP.");}
+  const {error}=await supabase.from("profiles").update({full_name:name,avatar_url:image||null}).eq("id",session.user.id);
+  if(error)throw error;await refreshSession();notice("Your profile has been updated.");profilePage();
+ }catch(err){notice(err.message||"Unable to update profile.","error");button.disabled=false;button.textContent="Save profile changes ↗";}};
+}
+
 async function dashboardPage() {
   await refreshSession();
   const [{data:enrolments},{data:requests}] = await Promise.all([
