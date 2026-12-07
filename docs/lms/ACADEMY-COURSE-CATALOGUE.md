@@ -32,3 +32,10 @@ The public website provides descriptions and learning outcomes but no complete m
 4. After approval, online learners can access published lessons. For classroom enrolments, the academy team must provide the confirmed schedule and venue.
 
 Automated class scheduling and email notifications are not implemented by this catalogue migration; they remain future integration / operational tasks.
+
+
+## Main-site theme and student profile
+
+The LMS uses the public Investment Guru site's header/footer structure, logo, typography (Manrope headings and DM Sans body), evergreen background, green accent and footer contact details. About, Services, Contact and Free Consultation links point to the public website. Its repository and production files are not modified.
+
+Students can open **My profile** from the LMS header and edit their full name and profile photo URL. The sign-in email is read-only. Every profile update requires the current account password to be re-entered and verified with Supabase Auth. The update writes only `full_name` and `avatar_url` to the signed-in user's own `profiles` row under the existing RLS policy. No database migration is required.
