@@ -72,7 +72,7 @@ async function refreshSession() {
   session = data.session;
   profile = null;
   if (session) {
-    const { data: p } = await supabase.from("profiles").select("id,full_name,avatar_url,role").eq("id", session.user.id).maybeSingle();
+    const { data: p } = await supabase.from("profiles").select("id,full_name,phone_number,avatar_url,role").eq("id", session.user.id).maybeSingle();
     profile = p;
   }
 }
@@ -188,14 +188,14 @@ function enrolmentDialog(course) {
 }
 
 async function authPage(mode) {
-  shell(`<section class="auth-wrap"><div class="auth-aside"><span class="eyebrow">INVEST IN YOURSELF</span><h1>Knowledge is the first step to wealth.</h1><p>Sign in to continue your learning journey with Investment Guru Academy.</p><div class="auth-quote">“The best investment you can make is in yourself.”</div></div><div class="auth-panel"><span class="eyebrow">${mode==="signup"?"CREATE YOUR ACCOUNT":"WELCOME BACK"}</span><h2>${mode==="signup"?"Start learning today.":"Sign in to your account."}</h2><form id="auth-form"><label class="field">Full name<input id="full-name" ${mode==="signup"?"required":"hidden"} placeholder="Your name" autocomplete="name"></label><label class="field">Email address<input id="email" type="email" required placeholder="you@example.com" autocomplete="email"></label><label class="field">Password<input id="password" type="password" required minlength="8" placeholder="At least 8 characters" autocomplete="${mode==="signup"?"new-password":"current-password"}"></label><button class="btn btn-primary full" type="submit">${mode==="signup"?"Create account":"Sign in"} ↗</button></form><p class="auth-switch">${mode==="signup"?'Already have an account? <a href="#" id="switch-auth">Sign in</a>':'New to Investment Guru? <a href="#" id="switch-auth">Create an account</a>'}</p><a href="#" id="forgot" class="muted small-link">Forgot password?</a></div></section>`,mode);
+  shell(`<section class="auth-wrap"><div class="auth-aside"><span class="eyebrow">INVEST IN YOURSELF</span><h1>Knowledge is the first step to wealth.</h1><p>Sign in to continue your learning journey with Investment Guru Academy.</p><div class="auth-quote">“The best investment you can make is in yourself.”</div></div><div class="auth-panel"><span class="eyebrow">${mode==="signup"?"CREATE YOUR ACCOUNT":"WELCOME BACK"}</span><h2>${mode==="signup"?"Start learning today.":"Sign in to your account."}</h2><form id="auth-form"><label class="field">Full name<input id="full-name" ${mode==="signup"?"required":"hidden"} placeholder="Your name" autocomplete="name"></label>${mode==="signup"?'<label class="field">Phone number<input id="phone-number" type="tel" required minlength="7" maxlength="20" pattern="[0-9+() .-]{7,20}" placeholder="+977 98XXXXXXXX" autocomplete="tel"><small class="muted">Required for account contact. Phone verification is not required.</small></label>':""}<label class="field">Email address<input id="email" type="email" required placeholder="you@example.com" autocomplete="email"></label><label class="field">Password<input id="password" type="password" required minlength="8" placeholder="At least 8 characters" autocomplete="${mode==="signup"?"new-password":"current-password"}"></label><button class="btn btn-primary full" type="submit">${mode==="signup"?"Create account":"Sign in"} ↗</button></form><p class="auth-switch">${mode==="signup"?'Already have an account? <a href="#" id="switch-auth">Sign in</a>':'New to Investment Guru? <a href="#" id="switch-auth">Create an account</a>'}</p><a href="#" id="forgot" class="muted small-link">Forgot password?</a></div></section>`,mode);
   $("#switch-auth").onclick=e=>{e.preventDefault();authPage(mode==="signup"?"login":"signup");};
   $("#forgot").onclick=async e=>{e.preventDefault();const email=$("#email").value;if(!email)return notice("Enter your email address first.","error");const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:location.origin});notice(error?.message||"Password reset email sent.");};
   $("#auth-form").onsubmit=async e=>{
     e.preventDefault();const button=$("button[type=submit]",e.currentTarget);button.disabled=true;button.textContent="Please wait…";
     const email=$("#email").value.trim(),password=$("#password").value;
     let result;
-    if(mode==="signup") result=await supabase.auth.signUp({email,password,options:{data:{full_name:$("#full-name").value.trim()}}});
+    if(mode==="signup") result=await supabase.auth.signUp({email,password,options:{data:{full_name:$("#full-name").value.trim(),phone_number:$("#phone-number").value.trim()}}});
     else result=await supabase.auth.signInWithPassword({email,password});
     if(result.error){notice(result.error.message,"error");button.disabled=false;button.textContent=mode==="signup"?"Create account":"Sign in";return;}
     if(mode==="signup"&&!result.data.session){notice("Account created. Check your email to verify, then sign in.");return navigate("login");}
@@ -204,13 +204,14 @@ async function authPage(mode) {
 }
 async function profilePage(){
  await refreshSession();
- const fullName=profile?.full_name||session.user.user_metadata?.full_name||"",avatar=profile?.avatar_url||"";
+ const fullName=profile?.full_name||session.user.user_metadata?.full_name||"",avatar=profile?.avatar_url||"",phoneNumber=profile?.phone_number||session.user.user_metadata?.phone_number||"";
  const initials=userInitials();
  shell(`
  <section class="page-hero compact profile-hero"><div class="container"><span class="eyebrow">YOUR ACCOUNT</span><h1>Profile settings.</h1><p>Keep your personal details up to date throughout your learning journey.</p></div></section>
  <section class="section container profile-layout"><aside class="profile-summary"><div class="profile-avatar" id="profile-avatar">${avatar?'<img src="'+esc(avatar)+'" alt="Profile photo">':esc(initials||"IG")}</div><h2>${esc(fullName||"Student profile")}</h2><p>${esc(session.user.email)}</p><span class="pill success">${esc(profile?.role||"student")}</span><div class="profile-summary-links"><button class="text-link" data-nav="dashboard">← Back to my learning</button></div></aside>
  <div class="profile-form-card"><div class="profile-form-heading"><div><span class="eyebrow">PERSONAL INFORMATION</span><h2>Edit your details</h2></div><span class="profile-lock">🔒 Secure update</span></div>
  <form id="profile-form"><label class="field">Full name<input id="profile-name" required maxlength="120" value="${esc(fullName)}" autocomplete="name"></label>
+ <label class="field">Phone number<input id="profile-phone" type="tel" required minlength="7" maxlength="20" pattern="[0-9+() .-]{7,20}" value="${esc(phoneNumber)}" autocomplete="tel"><small class="muted">No phone verification is required.</small></label>
  <label class="field">Profile photo URL <span class="muted">(optional)</span><input id="profile-avatar-url" type="url" placeholder="https://example.com/photo.jpg" value="${esc(avatar)}"></label>
  <label class="field">Email address<input value="${esc(session.user.email)}" readonly disabled><small class="muted">Sign-in email is managed separately by account security.</small></label>
  <div class="profile-security"><span class="eyebrow">CONFIRM IT'S YOU</span><p>Enter your current account password to authorise profile changes.</p><label class="field">Current password<input id="profile-password" type="password" required autocomplete="current-password" placeholder="Enter your current password"></label></div>
@@ -221,9 +222,9 @@ async function profilePage(){
  $("#profile-form").onsubmit=async e=>{e.preventDefault();const button=$("#save-profile");button.disabled=true;button.textContent="Verifying…";try{
   const verify=await supabase.auth.signInWithPassword({email:session.user.email,password:$("#profile-password").value});
   if(verify.error)throw new Error("Password confirmation failed. Please check your current password.");
-  const name=$("#profile-name").value.trim(),image=$("#profile-avatar-url").value.trim();
+  const name=$("#profile-name").value.trim(),phone=$("#profile-phone").value.trim(),image=$("#profile-avatar-url").value.trim();
   if(image){const parsed=new URL(image);if(!["http:","https:"].includes(parsed.protocol))throw new Error("Profile photo URL must use HTTPS or HTTP.");}
-  const {error}=await supabase.from("profiles").update({full_name:name,avatar_url:image||null}).eq("id",session.user.id);
+  const {error}=await supabase.from("profiles").update({full_name:name,phone_number:phone,avatar_url:image||null}).eq("id",session.user.id);
   if(error)throw error;await refreshSession();notice("Your profile has been updated.");profilePage();
  }catch(err){notice(err.message||"Unable to update profile.","error");button.disabled=false;button.textContent="Save profile changes ↗";}};
 }
