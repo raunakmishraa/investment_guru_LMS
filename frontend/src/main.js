@@ -33,6 +33,12 @@ const bankDetails = () => `
   <span>Account number: ${esc(env.VITE_PAYMENT_ACCOUNT_NUMBER || "Ask the administrator")}</span>
   <p>Transfer the course fee and upload your payment receipt. An administrator will verify it before enrolment is activated.</p></div>`;
 
+function userInitials() {
+ const name=(profile?.full_name||session?.user?.user_metadata?.full_name||"").trim();
+ if(name){const parts=name.split(/\s+/);return ((parts[0]?.[0]||"")+(parts.length>1?parts[parts.length-1]?.[0]:"")).toUpperCase()||"IG";}
+ return (session?.user?.email||"IG").slice(0,1).toUpperCase();
+}
+
 function shell(content, active = "home") {
  const site="https://www.investmentguru.com.np", logged=!!session;
  app.innerHTML=`
@@ -42,10 +48,9 @@ function shell(content, active = "home") {
   <nav class="main-nav" id="main-nav">
    <a href="#" data-nav="home" class="${active==="home"?"active":""}">Home</a><a href="#" data-nav="courses" class="${active==="courses"?"active":""}">Trainings</a>
    <a href="${site}/about.html" target="_blank" rel="noopener">About</a><a href="${site}/#services" target="_blank" rel="noopener">Services</a><a href="${site}/contact.html" target="_blank" rel="noopener">Contact</a>
-   ${logged?'<a href="#" data-nav="dashboard">My learning</a><a href="#" data-nav="profile" class="'+(active==="profile"?"active":"")+'">My profile</a>':""}
    ${profile?.role==="admin"?'<a href="#" data-nav="admin">Admin</a>':""}
   </nav>
-  <div class="top-actions">${logged?'<span class="user-chip">'+esc(profile?.full_name||session.user.email)+'</span><button class="btn btn-primary btn-sm" id="logout">Sign out</button>':'<a class="nav-cta" href="'+site+'/consultation.html" target="_blank" rel="noopener">Free Consultation <span>↗</span></a><button class="btn btn-primary btn-sm" data-nav="login">Sign in</button>'}</div>
+  <div class="top-actions">${logged?'<div class="profile-menu-wrap"><button class="profile-menu-trigger" id="profile-menu-trigger" type="button" aria-label="Open account menu" aria-haspopup="true" aria-expanded="false">'+esc(userInitials())+'<span class="profile-menu-caret">▾</span></button><div class="profile-dropdown" id="profile-dropdown" hidden><div class="profile-dropdown-heading"><strong>'+esc(profile?.full_name||"Student")+'</strong><small>'+esc(session.user.email||"")+'</small></div><a href="#" data-nav="dashboard">My learning</a><a href="#" data-nav="profile" class="'+(active==="profile"?"active":"")+'">My profile</a>${profile?.role==="admin"?'<a href="#" data-nav="admin">Admin workspace</a>':""}<button type="button" id="logout">Sign out</button></div></div>':'<a class="nav-cta" href="'+site+'/consultation.html" target="_blank" rel="noopener">Free Consultation <span>↗</span></a><button class="btn btn-primary btn-sm" data-nav="login">Sign in</button>'}</div>
  </div></header><main>${content}</main>
  <footer class="site-footer"><div class="container footer-top">
   <div class="footer-brand"><a href="#" data-nav="home"><img src="/assets/investment-guru-logo.jpg" alt="Investment Guru logo"></a><p>Because every investor needs a guru.</p></div>
@@ -53,7 +58,11 @@ function shell(content, active = "home") {
   <div><h4>Services</h4><a href="${site}/#services" target="_blank" rel="noopener">Market Analysis</a><a href="#" data-nav="courses">Training</a><a href="${site}/consultation.html" target="_blank" rel="noopener">Consultations</a><a href="${site}/#services" target="_blank" rel="noopener">Strategy Planning</a></div>
   <div><h4>Contact</h4><a href="tel:+97715313800">01-5313800</a><a href="tel:+9779767473560">9767473560</a><a href="mailto:investmentguru.np@gmail.com">investmentguru.np@gmail.com</a><p>Kathmandu, Nepal</p></div>
  </div><div class="container footer-bottom"><span>© ${new Date().getFullYear()} Investment Guru. All rights reserved.</span><span>Investing involves risk. Make informed decisions.</span></div></footer><div id="toast" class="toast" role="status"></div>`;
- app.querySelectorAll("[data-nav]").forEach(el=>el.addEventListener("click",e=>{e.preventDefault();navigate(el.dataset.nav);$("#main-nav")?.classList.remove("nav-open");$("#mobile-menu")?.setAttribute("aria-expanded","false");}));
+ app.querySelectorAll("[data-nav]").forEach(el=>el.addEventListener("click",e=>{e.preventDefault();$("#profile-dropdown")?.setAttribute("hidden","");$("#profile-menu-trigger")?.setAttribute("aria-expanded","false");navigate(el.dataset.nav);$("#main-nav")?.classList.remove("nav-open");$("#mobile-menu")?.setAttribute("aria-expanded","false");}));
+ const profileTrigger=$("#profile-menu-trigger"),profileDropdown=$("#profile-dropdown");
+ profileTrigger?.addEventListener("click",()=>{const opening=profileDropdown.hidden;profileDropdown.hidden=!opening;profileTrigger.setAttribute("aria-expanded",String(opening));});
+ document.addEventListener("click",e=>{if(profileDropdown&&!e.target.closest(".profile-menu-wrap")){profileDropdown.hidden=true;profileTrigger?.setAttribute("aria-expanded","false");}});
+ profileTrigger?.addEventListener("keydown",e=>{if(e.key==="Escape"){profileDropdown.hidden=true;profileTrigger.setAttribute("aria-expanded","false");}});
  $("#logout")?.addEventListener("click",async()=>{await supabase.auth.signOut();session=null;profile=null;navigate("home");});
  $("#mobile-menu")?.addEventListener("click",()=>{const nav=$("#main-nav"),open=nav?.classList.toggle("nav-open");$("#mobile-menu")?.setAttribute("aria-expanded",String(!!open));});
 }
@@ -196,7 +205,7 @@ async function authPage(mode) {
 async function profilePage(){
  await refreshSession();
  const fullName=profile?.full_name||session.user.user_metadata?.full_name||"",avatar=profile?.avatar_url||"";
- const initials=(fullName||session.user.email||"IG").trim().split(/\s+/).slice(0,2).map(x=>x[0]?.toUpperCase()||"").join("");
+ const initials=userInitials();
  shell(`
  <section class="page-hero compact profile-hero"><div class="container"><span class="eyebrow">YOUR ACCOUNT</span><h1>Profile settings.</h1><p>Keep your personal details up to date throughout your learning journey.</p></div></section>
  <section class="section container profile-layout"><aside class="profile-summary"><div class="profile-avatar" id="profile-avatar">${avatar?'<img src="'+esc(avatar)+'" alt="Profile photo">':esc(initials||"IG")}</div><h2>${esc(fullName||"Student profile")}</h2><p>${esc(session.user.email)}</p><span class="pill success">${esc(profile?.role||"student")}</span><div class="profile-summary-links"><button class="text-link" data-nav="dashboard">← Back to my learning</button></div></aside>
