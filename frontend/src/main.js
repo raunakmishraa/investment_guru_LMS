@@ -201,7 +201,11 @@ async function authPage(mode) {
     let result;
     if(mode==="signup") result=await supabase.auth.signUp({email,password,options:{data:{full_name:$("#full-name").value.trim(),phone_number:$("#phone-number").value.trim()}}});
     else result=await supabase.auth.signInWithPassword({email,password});
-    if(result.error){notice(result.error.message,"error");button.disabled=false;button.textContent=mode==="signup"?"Create account":"Sign in";return;}
+    if(result.error){const raw=result.error.message||"";
+      const message=mode==="signup"&&(/phone number already registered|profiles_phone_number_unique|duplicate key/i.test(raw))
+        ?"This phone number is already linked to another account. Please use a different number."
+        :raw;
+      notice(message||"Unable to continue.","error");button.disabled=false;button.textContent=mode==="signup"?"Create account":"Sign in";return;}
     if(mode==="signup"&&!result.data.session){notice("Account created. Check your email to verify, then sign in.");return navigate("login");}
     await refreshSession();notice(mode==="signup"?"Welcome to the academy!":"Signed in successfully.");if(sessionStorage.getItem("ig-pending-slug")){location.replace(location.pathname+"?course=basic-to-advance-online");return;}const pending=sessionStorage.getItem("ig-pending-course");if(pending){sessionStorage.removeItem("ig-pending-course");return navigate("course",pending);}navigate("dashboard");
   };
@@ -235,7 +239,12 @@ async function profilePage(){
   if(image){const parsed=new URL(image);if(parsed.protocol!=="https:"||parsed.username||parsed.password)throw new Error("Use a public HTTPS image URL.");
    await validateAvatar(image);}
   const {error}=await supabase.from("profiles").update({full_name:name,phone_number:phone,avatar_url:image||null}).eq("id",session.user.id);
-  if(error)throw error;await refreshSession();notice("Your profile has been updated.");const pending=sessionStorage.getItem("ig-pending-course");if(pending){sessionStorage.removeItem("ig-pending-course");return navigate("course",pending);}profilePage();
+  if(error){
+    if(error.code==="23505"||/profiles_phone_number_unique|duplicate key/i.test(error.message||""))
+      throw new Error("This phone number is already linked to another account. Please use a different number.");
+    throw error;
+  }
+  await refreshSession();notice("Your profile has been updated.");const pending=sessionStorage.getItem("ig-pending-course");if(pending){sessionStorage.removeItem("ig-pending-course");return navigate("course",pending);}profilePage();
  }catch(err){notice(err.message||"Unable to update profile.","error");button.disabled=false;button.textContent="Save profile changes ↗";}};
 }
 
