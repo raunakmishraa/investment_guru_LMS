@@ -95,3 +95,9 @@ body{font-family:var(--font-body);color:#0c1713;background:#f5f7f3}
 .container{width:min(1180px,calc(100% - 48px))}
 h1,h2,h3,h4,.brand,.boot{font-family:var(--font-head)}
 .profile-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+
+/* Keep authentication pages flush with the shared header and footer. */
+body:has(.auth-wrap) .site-header{position:sticky;top:0}
+body:has(.auth-wrap) .auth-wrap{margin:0;min-height:calc(100vh - 84px);min-height:calc(100dvh - 84px)}
+body:has(.auth-wrap) .site-footer{margin-top:0}
+@media(max-width:650px){body:has(.auth-wrap) .auth-wrap{min-height:calc(100vh - 64px);min-height:calc(100dvh - 64px)}}
