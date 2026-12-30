@@ -7,6 +7,8 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # These values are intentionally embedded in the public Vite bundle.
+  SECRETS_SCAN_OMIT_KEYS = "VITE_SUPABASE_URL,VITE_SUPABASE_ANON_KEY,VITE_SUPABASE_PUBLISHABLE_KEY,VITE_VIDEO_WORKER_URL,VITE_PAYMENT_BANK_NAME,VITE_PAYMENT_ACCOUNT_NAME,VITE_PAYMENT_ACCOUNT_NUMBER"
 
 # Serve the Vite app for direct navigation / deep links.
 # Netlify serves existing static files before applying this fallback.
