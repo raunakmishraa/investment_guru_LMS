@@ -203,6 +203,9 @@ async function authPage(mode) {
     await refreshSession();notice(mode==="signup"?"Welcome to the academy!":"Signed in successfully.");navigate("dashboard");
   };
 }
+async function validateAvatar(url){
+ return new Promise((resolve,reject)=>{const img=new Image();let timer=setTimeout(()=>{img.src="";reject(new Error("Image check timed out. Use a publicly accessible image URL."));},10000);img.referrerPolicy="no-referrer";img.onload=()=>{clearTimeout(timer);img.naturalWidth?resolve():reject(new Error("URL is not an image."));};img.onerror=()=>{clearTimeout(timer);reject(new Error("Image could not be loaded. Use a publicly accessible direct image URL."));};img.src=url;});
+}
 async function profilePage(){
  await refreshSession();
  const fullName=profile?.full_name||session.user.user_metadata?.full_name||"",avatar=profile?.avatar_url||"",phoneNumber=profile?.phone_number||session.user.user_metadata?.phone_number||"";
@@ -215,16 +218,19 @@ async function profilePage(){
  <label class="field">Phone number<input id="profile-phone" type="tel" required minlength="7" maxlength="20" pattern="[0-9+() .-]{7,20}" value="${esc(phoneNumber)}" autocomplete="tel"><small class="muted">No phone verification is required.</small></label>
  <label class="field">Profile photo URL <span class="muted">(optional)</span><input id="profile-avatar-url" type="url" placeholder="https://example.com/photo.jpg" value="${esc(avatar)}"></label>
  <label class="field">Email address<input value="${esc(session.user.email)}" readonly disabled><small class="muted">Sign-in email is managed separately by account security.</small></label>
- <div class="profile-security"><span class="eyebrow">CONFIRM IT'S YOU</span><p>Enter your current account password to authorise profile changes.</p><label class="field">Current password<input id="profile-password" type="password" required autocomplete="current-password" placeholder="Enter your current password"></label></div>
+ <div class="profile-security"><span class="eyebrow">CONFIRM IT'S YOU</span><p>Enter your current account password to authorise profile changes.</p>${session.user.app_metadata?.provider==="google"?'<p>Google accounts use your signed-in session to authorise these changes. No password is required.</p>':'<label class="field">Current password<input id="profile-password" type="password" required autocomplete="current-password" placeholder="Enter your current password"></label>'}</div>
  <div class="profile-form-actions"><button type="button" class="btn btn-outline" data-nav="dashboard">Cancel</button><button class="btn btn-primary" id="save-profile" type="submit">Save profile changes ↗</button></div></form></div></section>`,"profile");
  const avatarInput=$("#profile-avatar-url"),avatarBox=$("#profile-avatar");
  const renderAvatar=value=>{avatarBox.innerHTML=value?'<img src="'+esc(value)+'" alt="Profile photo preview">':esc(initials||"IG");const img=$("img",avatarBox);if(img)img.addEventListener("error",()=>{avatarBox.textContent=initials||"IG";},{once:true});};
  avatarInput.addEventListener("input",()=>renderAvatar(avatarInput.value.trim()));
  $("#profile-form").onsubmit=async e=>{e.preventDefault();const button=$("#save-profile");button.disabled=true;button.textContent="Verifying…";try{
-  const verify=await supabase.auth.signInWithPassword({email:session.user.email,password:$("#profile-password").value});
-  if(verify.error)throw new Error("Password confirmation failed. Please check your current password.");
+  if(session.user.app_metadata?.provider!=="google"){
+   const verify=await supabase.auth.signInWithPassword({email:session.user.email,password:$("#profile-password").value});
+   if(verify.error)throw new Error("Password confirmation failed. Please check your current password.");
+  }
   const name=$("#profile-name").value.trim(),phone=$("#profile-phone").value.trim(),image=$("#profile-avatar-url").value.trim();
-  if(image){const parsed=new URL(image);if(!["http:","https:"].includes(parsed.protocol))throw new Error("Profile photo URL must use HTTPS or HTTP.");}
+  if(image){const parsed=new URL(image);if(parsed.protocol!=="https:"||parsed.username||parsed.password)throw new Error("Use a public HTTPS image URL.");
+   await validateAvatar(image);}
   const {error}=await supabase.from("profiles").update({full_name:name,phone_number:phone,avatar_url:image||null}).eq("id",session.user.id);
   if(error)throw error;await refreshSession();notice("Your profile has been updated.");profilePage();
  }catch(err){notice(err.message||"Unable to update profile.","error");button.disabled=false;button.textContent="Save profile changes ↗";}};
