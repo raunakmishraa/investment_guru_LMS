@@ -2,8 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 import "./style.css";
 
 const env = import.meta.env;
-const supabaseUrl = env.VITE_SUPABASE_URL;
-const anonKey = env.VITE_SUPABASE_ANON_KEY;
+const supabaseUrl = env.VITE_SUPABASE_URL?.trim();
+const anonKey = env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || env.VITE_SUPABASE_ANON_KEY?.trim();
 const workerUrl = (env.VITE_VIDEO_WORKER_URL || "http://localhost:8787").replace(/\/$/, "");
 const $ = (selector, root = document) => root.querySelector(selector);
 const app = $("#app");
@@ -14,7 +14,7 @@ let currentLesson = null;
 let coursesCache = [];
 
 if (!supabaseUrl || !anonKey) {
-  app.innerHTML = '<main class="setup"><h1>Connect your Supabase project</h1><p>Create <code>frontend/.env</code> from <code>frontend/.env.example</code>, then add your project URL and publishable/anon key.</p><p>Restart <code>npm run dev</code> after saving the file.</p></main>';
+  app.innerHTML = '<main class="setup"><h1>Connect your Supabase project</h1><p>The academy configuration is incomplete. Please contact the administrator.</p><p>For deployment, configure the public Supabase URL and publishable/anon key in the build environment and rebuild.</p></main>';
   throw new Error("Missing Supabase frontend environment variables");
 }
 const supabase = createClient(supabaseUrl, anonKey);
