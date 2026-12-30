@@ -89,3 +89,9 @@ body{font-family:var(--font-body);color:#0c1713;background:#f5f7f3}
 .profile-dropdown>a:hover,.profile-dropdown>button:hover,.profile-dropdown>a.active{background:#edf7f0;color:#087a46}
 .profile-dropdown>button{border-top:1px solid #edf1ee;border-radius:0;margin-top:5px;padding-top:13px;color:#a13d36}
 @media(max-width:650px){.profile-menu-trigger{width:39px;height:39px;font-size:12px}.profile-dropdown{right:-3px;width:225px}}
+
+/* Match the public site's typography and container scale. */
+:root{--font-body:"DM Sans",sans-serif;--font-head:"Manrope",sans-serif;--radius:24px}
+.container{width:min(1180px,calc(100% - 48px))}
+h1,h2,h3,h4,.brand,.boot{font-family:var(--font-head)}
+.profile-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
