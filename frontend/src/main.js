@@ -154,6 +154,7 @@ async function hasEnrollment(courseId) {
   return !!data;
 }
 function enrolmentDialog(course) {
+  if(course.slug==="basic-to-advance-online" && course.availability_status==="coming_soon")return notice("Price and hours will be announced before payment is available.");
   const modes = Array.isArray(course.delivery_modes) && course.delivery_modes.length ? course.delivery_modes : ["online","classroom"];
   const modeOptions = modes.map(mode=>`<option value="${esc(mode)}">${mode==="classroom"?"Physical classroom":"Online learning"}</option>`).join("");
   const modal=document.createElement("div"); modal.className="modal-backdrop";
@@ -357,7 +358,14 @@ async function init() {
   await refreshSession();
   supabase.auth.onAuthStateChange((_event,newSession)=>{session=newSession;setTimeout(()=>refreshSession(),0);});
   const googleReturn=sessionStorage.getItem("ig-google-return");
+  const requested=new URLSearchParams(location.search).get("course");
+  if(requested==="basic-to-advance-online"){
+    if(!session){sessionStorage.setItem("ig-pending-slug",requested);return authPage("login");}
+    const {data:c}=await supabase.from("courses").select("id").eq("slug",requested).maybeSingle();
+    if(c){history.replaceState(null,"",location.pathname);sessionStorage.removeItem("ig-pending-slug");if(!profile?.phone_number){sessionStorage.setItem("ig-pending-course",c.id);return navigate("profile");}return navigate("course",c.id);}
+  }
   const pending=sessionStorage.getItem("ig-pending-course");
+  if(session&&sessionStorage.getItem("ig-pending-slug")){location.replace(location.pathname+"?course=basic-to-advance-online");return;}
   if(session&&pending){sessionStorage.removeItem("ig-google-return");sessionStorage.removeItem("ig-pending-course");return navigate("course",pending);}
   if(googleReturn){sessionStorage.removeItem("ig-google-return");if(session){navigate("dashboard");return;}navigate("login");return;}
   navigate("home");
