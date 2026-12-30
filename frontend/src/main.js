@@ -122,7 +122,7 @@ function courseCards(items) {
 async function coursesPage() {
   const { data, error } = await supabase.from("courses")
     .select("id,title,slug,description,thumbnail_url,price,is_free,course_number,tag,level,duration,delivery_modes,featured,availability_status,currency_code")
-    .eq("status","published").neq("slug","basic-to-advance-online").order("featured",{ascending:false}).order("created_at",{ascending:false});
+    .eq("status","published").order("course_number",{ascending:true,nullsFirst:false}).order("title",{ascending:true});
   coursesCache = data || [];
   shell(`<section class="page-hero"><div class="container"><span class="eyebrow">INVESTMENT GURU ACADEMY</span><h1>Learn the market.<br><em>Build your edge.</em></h1><p>From foundational knowledge to advanced strategies, choose the training program that fits your journey. Available online and in the classroom.</p></div></section><section class="section container"><div class="section-head"><div><span class="eyebrow">THE COURSE CATALOGUE</span><h2>Explore our trainings</h2></div><span class="muted">Fees displayed in NPR</span></div><div class="course-grid">${error?'<div class="empty-state">Unable to load courses. Check your Supabase setup and RLS policies.</div>':courseCards(coursesCache)}</div></section>`,"courses");
   app.querySelectorAll("[data-course]").forEach(el=>el.addEventListener("click",()=>navigate("course",el.dataset.course)));
