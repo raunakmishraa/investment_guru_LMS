@@ -20,7 +20,7 @@ if (!supabaseUrl || !anonKey) {
 const supabase = createClient(supabaseUrl, anonKey);
 
 const esc = (value = "") => String(value).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-const coursePrice = c => c.availability_status==="coming_soon"?"Coming soon":c.slug==="ig-basic-to-advance"?`${money(8000)} Physical / ${money(6000)} Online`:c.is_free?"Free":money(c.price);
+const coursePrice = c => c.availability_status==="coming_soon"?"Coming soon":c.is_free?"Free":money(c.price);
 const money = value => new Intl.NumberFormat("en-NP", { style:"currency", currency:"NPR", maximumFractionDigits:0 }).format(Number(value || 0));
 const notice = (message, type = "info") => {
   const el = $("#toast");
@@ -94,7 +94,7 @@ async function navigate(page = "home", id = null) {
 }
 
 async function homePage() {
-  const { data } = await supabase.from("courses").select("id,title,slug,description,thumbnail_url,price,is_free,course_number,tag,level,duration,delivery_modes,featured,availability_status,currency_code").eq("status","published").neq("slug","basic-to-advance-online").order("featured",{ascending:false}).order("created_at",{ascending:false}).limit(3);
+  const { data } = await supabase.from("courses").select("id,title,slug,description,thumbnail_url,price,is_free,course_number,tag,level,duration,delivery_modes,featured,availability_status,currency_code").eq("status","published").order("featured",{ascending:false}).order("created_at",{ascending:false}).limit(3);
   coursesCache = data || [];
   shell(`
     <section class="hero"><div class="container hero-grid"><div><span class="eyebrow"><i></i> INVESTMENT GURU ACADEMY</span><h1>Build wealth with <em>knowledge.</em></h1><p class="hero-copy">Practical investing education, structured learning paths and expert-led lessons to help you make more informed financial decisions.</p><div class="hero-actions"><button class="btn btn-primary" data-nav="courses">Explore courses <b>↗</b></button><button class="btn btn-quiet" data-nav="${session?"dashboard":"signup"}">${session?"Go to my learning":"Create free account"} <span>→</span></button></div><div class="hero-proof"><span class="proof-dot">✓</span> Learn at your own pace <span class="proof-sep">·</span> Secure student access</div></div>
@@ -113,7 +113,7 @@ function courseCards(items) {
     </div>
     <div class="course-info">
       <div class="course-meta"><span>${esc(c.tag || c.level || "ACADEMY COURSE")}</span><b>${coursePrice(c)}</b></div>
-      <h3>${esc(c.title)}</h3><p>${esc(c.description || "A structured learning experience designed to build practical investing knowledge.")}</p>
+      <h3>${esc(c.title)}${c.slug==="ig-basic-to-advance"?" (Physical)":""}</h3><p>${esc(c.description || "A structured learning experience designed to build practical investing knowledge.")}</p>
       <div class="course-submeta">${c.duration?`<span>◷ ${esc(c.duration)}</span>`:""}${(c.delivery_modes||[]).map(mode=>`<span>${mode==="classroom"?"Physical":"Online"}</span>`).join("")}</div>
       <button class="text-link" data-course="${c.id}">${c.availability_status==="coming_soon"?"View course":"Explore course"} ↗</button>
     </div></article>`).join("");
@@ -146,11 +146,9 @@ async function coursePage(id) {
     <h2 class="curriculum-title">Course curriculum</h2><div class="curriculum">${(mods||[]).map(m=>`<div class="module"><div class="module-head"><b>${esc(m.title)}</b><small>${(m.lessons||[]).length} lessons</small></div>${(m.lessons||[]).sort((a,b)=>a.sort_order-b.sort_order).map(l=>`<button class="lesson-row lesson-open" data-lesson="${l.id}" ${(!enrolled && !l.is_preview)?"disabled":""}><span>▶</span><span>${esc(l.title)}</span><small>${l.is_preview?"Preview":(enrolled?"Open lesson":"Locked")}</small></button>`).join("")}</div>`).join("")||'<p class="muted">Course lessons will be added by the academy team.</p>'}</div>
   </div><aside class="enrol-card"><span class="eyebrow">START LEARNING</span><h3>${esc(c.title)}</h3><div class="price-large">${coursePrice(c)}</div><p>${c.slug==="basic-to-advance-online"?"Online video course. Add your phone number before proceeding to payment.":"Complete the enrollment form on the main Investment Guru website."}</p>${enrolled?'<button class="btn btn-primary full" data-nav="dashboard">Open my learning</button>':(comingSoon?'<button class="btn btn-outline full" disabled>Coming soon</button>':`<button class="btn btn-primary full" id="enrol-aside">${c.is_free?"Enrol in free course":"Request enrolment"}</button>`)}</aside></section>`,"courses");
   app.querySelectorAll("[data-lesson]").forEach(el=>el.onclick=()=>navigate("lesson",el.dataset.lesson));
-  const action=async()=>{if(c.slug==="ig-basic-to-advance"){const {data:online,error}=await supabase.from("courses").select("*").eq("slug","basic-to-advance-online").single();if(error||!online)return notice("Online offering is not available yet."); if(!session){sessionStorage.setItem("ig-pending-course",online.id);return authPage("login");} if(!profile?.phone_number){sessionStorage.setItem("ig-pending-course",online.id);notice("Add your phone number before enrolling.");return navigate("profile");}return enrolmentDialog(online);}const site="https://www.investmentguru.com.np";if(c.slug!=="basic-to-advance-online") {const publicId=c.slug==="advance-smart-money-concept-ict"?"smc-ict":c.slug;window.location.href=site+"/enrollment.html?course="+encodeURIComponent(publicId)+"&mode="+encodeURIComponent(c.slug==="ig-basic-share-market"?"Online":"Physical");return;} if(!session){sessionStorage.setItem("ig-pending-course",c.id);return authPage("login");} if(!profile?.phone_number){sessionStorage.setItem("ig-pending-course",c.id);notice("Add your phone number before enrolling.");return navigate("profile");} enrolmentDialog(c);};
+  const action=async()=>{if(c.slug==="ig-basic-to-advance" && false){const {data:online,error}=await supabase.from("courses").select("*").eq("slug","basic-to-advance-online").single();if(error||!online)return notice("Online offering is not available yet."); if(!session){sessionStorage.setItem("ig-pending-course",online.id);return authPage("login");} if(!profile?.phone_number){sessionStorage.setItem("ig-pending-course",online.id);notice("Add your phone number before enrolling.");return navigate("profile");}return enrolmentDialog(online);}const site="https://www.investmentguru.com.np";if(c.slug!=="basic-to-advance-online") {const publicId=c.slug==="advance-smart-money-concept-ict"?"smc-ict":c.slug;window.location.href=site+"/enrollment.html?course="+encodeURIComponent(publicId)+"&mode="+encodeURIComponent(c.slug==="ig-basic-share-market"?"Online":"Physical");return;} if(!session){sessionStorage.setItem("ig-pending-course",c.id);return authPage("login");} if(!profile?.phone_number){sessionStorage.setItem("ig-pending-course",c.id);notice("Add your phone number before enrolling.");return navigate("profile");} enrolmentDialog(c);};
   $("#enrol")?.addEventListener("click",action); $("#enrol-aside")?.addEventListener("click",action);
-  if(c.slug==="ig-basic-to-advance"){
-    for(const target of [$("#enrol"),$("#enrol-aside")]){if(!target)continue;target.textContent="Enroll Online";const physical=document.createElement("button");physical.className="btn btn-outline";physical.textContent="Enroll Physical";physical.onclick=()=>{window.location.href="https://www.investmentguru.com.np/enrollment.html?course=ig-basic-to-advance&mode=Physical";};target.insertAdjacentElement("afterend",physical);}
-  }
+
 }
 
 async function hasEnrollment(courseId) {
