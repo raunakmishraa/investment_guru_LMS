@@ -201,7 +201,7 @@ async function authPage(mode) {
     else result=await supabase.auth.signInWithPassword({email,password});
     if(result.error){notice(result.error.message,"error");button.disabled=false;button.textContent=mode==="signup"?"Create account":"Sign in";return;}
     if(mode==="signup"&&!result.data.session){notice("Account created. Check your email to verify, then sign in.");return navigate("login");}
-    await refreshSession();notice(mode==="signup"?"Welcome to the academy!":"Signed in successfully.");navigate("dashboard");
+    await refreshSession();notice(mode==="signup"?"Welcome to the academy!":"Signed in successfully.");if(sessionStorage.getItem("ig-pending-slug")){location.replace(location.pathname+"?course=basic-to-advance-online");return;}const pending=sessionStorage.getItem("ig-pending-course");if(pending){sessionStorage.removeItem("ig-pending-course");return navigate("course",pending);}navigate("dashboard");
   };
 }
 async function validateAvatar(url){
