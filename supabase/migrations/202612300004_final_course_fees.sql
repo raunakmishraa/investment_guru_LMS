@@ -1,0 +1,6 @@
+-- Apply after catalogue sync. Physical and video offerings use separate records.
+update public.courses set price=5000, is_free=false, duration='10 Hours', delivery_modes=array['online'], availability_status='available' where slug='ig-basic-share-market';
+update public.courses set price=9999, is_free=false, duration='20 Hours', delivery_modes=array['classroom'], availability_status='available' where slug='ig-basic-to-advance';
+update public.courses o set title=p.title || ' (Online)', description=p.description, full_description=p.full_description, features=p.features, key_features=p.key_features, course_number='02', tag=p.tag, level=p.level, price=8000, is_free=false, duration='20 Hours', delivery_modes=array['online'], availability_status='available', status='published' from public.courses p where o.slug='basic-to-advance-online' and p.slug='ig-basic-to-advance';
+update public.courses set price=25000, is_free=false, duration='30 Days', delivery_modes=array['classroom'], availability_status='available' where slug='advance-smart-money-concept-ict';
+update public.courses set availability_status='coming_soon', duration='To be announced', price=0, is_free=false, delivery_modes=array[]::text[] where slug='intraday-trading';
