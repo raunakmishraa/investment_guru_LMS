@@ -27,3 +27,8 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+
+cloud.oracle.com_compute_instances_create_region=ap-mumbai-1.png
+igLMS_GoogleOAuth.json
+ssh-key-2026-12-31.key.pub
